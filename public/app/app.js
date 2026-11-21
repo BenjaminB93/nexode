@@ -26,7 +26,7 @@ import { viewStats } from './views/stats.js';
 /** Glissement à dépasser pour valider un swipe (px). */
 export const THRESHOLD = 110;
 /** Tirage à dépasser pour ouvrir « À venir » (px). */
-export const PULL_OPEN = 130;
+export const PULL_OPEN = 90;
 /** Distance au haut de la timeline à partir de laquelle on charge la page d'historique précédente (px). */
 const HISTORY_PREFETCH = 900;
 const SEARCH_DEBOUNCE = 300;
