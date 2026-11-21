@@ -1,9 +1,10 @@
 // @ts-check
-// Onglet « Profil » : thème (local à l'appareil), pays, mise de côté, notifications (activation par appareil, heure par compte),
+// Onglet « Profil » : thème (local à l'appareil), pays, mise de côté, notifications (activation par appareil ; sorties et
+// « Cette semaine » réglées par compte),
 // parrainages et comptes selon le rôle, export des données, déconnexion, suppression du compte, « À propos ».
 import { html } from '../../vendor/htm-preact-3.1.1.js';
 import { I } from '../icons.js';
-import { HOURS, THEMES, THRESHOLDS, countryChoices, plural } from '../format.js';
+import { HOURS, THEMES, THRESHOLDS, WEEKDAYS, countryChoices, plural } from '../format.js';
 import { canInvite } from '../auth.js';
 import { header, loadError, phLine, roleChip, segmented } from '../components.js';
 
@@ -27,7 +28,19 @@ export function viewProfil(app, st) {
   /** Ligne qui ouvre un écran ou une feuille. @param {string} label @param {string | null} right @param {() => void} onClick */
   const navRow = (label, right, onClick) => html`<button type="button" class="row pickrow" onClick=${onClick}>
     <span>${label}</span><span style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted)">${right}${I.chev()}</span></button>`;
-  const dangerRow = 'border: 0; border-top: 1px solid var(--cardline); background: transparent; color: var(--danger); font: 400 15px var(--text); cursor: pointer';
+  /** Ligne à interrupteur. @param {string} label @param {string | null} sub mention sous le libellé @param {boolean} on @param {boolean} enabled @param {() => void} onToggle */
+  const toggle = (label, sub, on, enabled, onToggle) => html`<div class="row" style="padding-right: 12px">
+    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+      <span>${label}</span>
+      ${sub ? html`<span style="font-size: 12px; line-height: 1.4; color: var(--muted)">${sub}</span>` : null}
+    </span>
+    <button type="button" aria-pressed=${on ? 'true' : 'false'} aria-label=${label} disabled=${!enabled}
+      onClick=${() => { if (enabled) onToggle(); }}
+      style="flex: none; width: 52px; height: 32px; border-radius: 16px; border: 0; background: ${on ? 'var(--ok)' : 'var(--line-strong)'}; opacity: ${enabled || on ? 1 : 0.5}; position: relative; cursor: pointer">
+      <span style="position: absolute; top: 3px; left: ${on ? 23 : 3}px; width: 26px; height: 26px; border-radius: 13px; background: var(--knob); transition: left 0.18s ease"></span>
+    </button>
+  </div>`;
+  const dangerRow ='border: 0; border-top: 1px solid var(--cardline); background: transparent; color: var(--danger); font: 400 15px var(--text); cursor: pointer';
   const role = me ? me.role : null;
   const pending = st.invites ? st.invites.filter((/** @type {any} */ x) => x.status === 'pending').length : 0;
   const name = me ? me.username : '';
@@ -56,19 +69,15 @@ export function viewProfil(app, st) {
           ${pick('Mettre de côté après', me ? String(me.shelveAfterDays) : null, THRESHOLDS, (v) => app.patchMe({ shelveAfterDays: Number(v) }))}
         </section>
         <section class="group">
-          <div class="row" style="padding-right: 12px">
-            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-              <span>Notifications</span>
-              ${note ? html`<span style="font-size: 12px; line-height: 1.4; color: var(--muted)">${note}</span>` : null}
-            </span>
-            <button type="button" aria-pressed=${pushOn ? 'true' : 'false'} aria-label="Notifications sur cet appareil" disabled=${!switchable}
-              onClick=${() => { if (switchable) app.setPush(!pushOn); }}
-              style="flex: none; width: 52px; height: 32px; border-radius: 16px; border: 0; background: ${pushOn ? 'var(--ok)' : 'var(--line-strong)'}; opacity: ${switchable || pushOn ? 1 : 0.5}; position: relative; cursor: pointer">
-              <span style="position: absolute; top: 3px; left: ${pushOn ? 23 : 3}px; width: 26px; height: 26px; border-radius: 13px; background: var(--knob); transition: left 0.18s ease"></span>
-            </button>
-          </div>
-          ${pushOn ? pick('Heure du rappel', me ? String(me.notifHour) : null, HOURS, (v) => app.patchMe({ notifHour: Number(v) }), true) : null}
+          ${toggle('Notifications sur cet appareil', note, pushOn, switchable, () => app.setPush(!pushOn))}
           ${pushOn ? html`<button type="button" class="row pickrow" disabled=${st.pushBusy} onClick=${() => app.testPush()}><span>Envoyer une notification de test</span></button>` : null}
+        </section>
+        <section class="group">
+          ${toggle('Nouveaux épisodes', null, !!me && me.notifNew, !!me, () => app.patchMe({ notifNew: !me.notifNew }))}
+          ${me && me.notifNew ? pick('Heure', String(me.notifHour), HOURS, (v) => app.patchMe({ notifHour: Number(v) }), true) : null}
+          ${toggle('Cette semaine', null, !!me && me.weekOn, !!me, () => app.patchMe({ weekOn: !me.weekOn }))}
+          ${me && me.weekOn ? pick('Jour', String(me.weekDay), WEEKDAYS, (v) => app.patchMe({ weekDay: Number(v) })) : null}
+          ${me && me.weekOn ? pick('Heure', String(me.weekHour), HOURS, (v) => app.patchMe({ weekHour: Number(v) }), true) : null}
         </section>
         ${canInvite(role) ? html`<section class="group">
           ${navRow('Parrainages', pending ? plural(pending, 'lien en attente', 'liens en attente') : null, () => app.openInvites())}

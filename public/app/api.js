@@ -81,7 +81,7 @@ const seg = (x) => encodeURIComponent(String(x));
 
 export const api = {
   me: () => call('GET', '/me'),
-  /** @param {{ country?: string, shelveAfterDays?: number, notifHour?: number }} patch */
+  /** @param {{ country?: string, shelveAfterDays?: number, notifNew?: boolean, notifHour?: number, weekOn?: boolean, weekDay?: number, weekHour?: number }} patch */
   patchMe: (patch) => call('PATCH', '/me', patch),
   countries: () => call('GET', '/countries'),
 
@@ -93,6 +93,15 @@ export const api = {
   pushUnsubscribe: (endpoint) => call('DELETE', '/push/subscription', { endpoint }),
   /** @param {string} endpoint @returns {Promise<{ result: 'sent' | 'gone' | 'failed' }>} */
   pushTest: (endpoint) => call('POST', '/push/test', { endpoint }),
+
+  // Historique des notifications du compte (page Notifications, cloche).
+  notifications: () => call('GET', '/notifications'),
+  /** @returns {Promise<{ count: number }>} */
+  notifUnread: () => call('GET', '/notifications/unread'),
+  /** Page affichée : lues jusqu'à upTo. @param {number} upTo */
+  notifReadUpTo: (upTo) => call('POST', '/notifications/read', { upTo }),
+  /** Notification touchée sur l'appareil. @param {number} id */
+  notifRead: (id) => call('POST', '/notifications/' + id + '/read'),
 
   timeline: () => call('GET', '/timeline'),
   /** @param {string | null} before curseur opaque renvoyé par la page précédente */

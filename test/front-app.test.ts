@@ -592,7 +592,7 @@ test('Droits retirés en cours d’utilisation (403 forbidden) : rôle relu, éc
   assert.ok(!app.toasts.some((x: any) => x.text === 'Création impossible'));
 });
 
-test('notification touchée : cible lue (adresse ou message), fiche épisode ouverte une fois la session ouverte', async () => {
+test('notification touchée : cible lue (adresse ou message), marquée lue, fiche épisode ouverte une fois la session ouverte', async (t: TestContext) => {
   const P = await load('../public/app/push.js');
   const target = { show: 12, name: 'Andor', season: 2, number: 3, ep: 45 };
   assert.deepEqual(P.notifTarget(new URLSearchParams('show=12&name=Andor&season=2&number=3&ep=45')), target);
@@ -601,12 +601,25 @@ test('notification touchée : cible lue (adresse ou message), fiche épisode ouv
   assert.equal(P.notifTarget(new URLSearchParams('show=12&season=2&number=3&ep=abc')), null);
   assert.equal(P.pushSupported(), false);   // Node : pas de service worker
 
+  // Notification de l'historique : id + cible ; ancien service worker (open-episode) : cible seule.
+  assert.deepEqual(P.notifFromUrl(new URLSearchParams('notif=9&show=12&name=Andor&season=2&number=3&ep=45')), { id: 9, ep: target, upcoming: false });
+  assert.deepEqual(P.notifFromUrl(new URLSearchParams('notif=9&upcoming=1')), { id: 9, ep: null, upcoming: true });
+  assert.deepEqual(P.notifFromUrl(new URLSearchParams('show=12&name=Andor&season=2&number=3&ep=45')), { id: null, ep: target, upcoming: false });
+  assert.equal(P.notifFromUrl(new URLSearchParams('notif=abc')), null);
+  assert.deepEqual(P.notifFromMessage({ type: 'open-notif', id: 9, open: { upcoming: true } }), { id: 9, ep: null, upcoming: true });
+  assert.deepEqual(P.notifFromMessage({ type: 'open-episode', open: target }), { id: null, ep: target, upcoming: false });
+  assert.equal(P.notifFromMessage({ type: 'notif' }), null);
+
   const app = makeApp();
+  const read = t.mock.method(api, 'notifRead', async () => null);
+  t.mock.method(api, 'notifUnread', async () => ({ count: 0 }));
+  const n = { id: 9, ep: target, upcoming: false };
   // Page de connexion affichée : gardée pour après la connexion.
   app.state.auth = { screen: 'login' };
-  app.openNotified(target);
+  app.openNotified(n);
   assert.deepEqual(app.state.stack, []);
-  assert.deepEqual(app.pendingOpen, target);
+  assert.deepEqual(app.pendingOpen, n);
+  assert.equal(read.mock.callCount(), 0);
   app.state.auth = null;
   app.state.me = { username: 'Ben', role: 'membre' };
   app.state.picker = { title: 'x' };
@@ -615,6 +628,39 @@ test('notification touchée : cible lue (adresse ou message), fiche épisode ouv
   assert.deepEqual(app.state.stack, [{ type: 'episode', show: 12, name: 'Andor', season: 2, number: 3, ep: 45 }]);
   assert.equal(app.state.picker, null);
   assert.equal(app.pendingOpen, null);
+  assert.deepEqual(read.mock.calls.map((c: any) => c.arguments[0]), [9]);
+});
+
+test('résumé « Cette semaine » touché : « En cours » avec « À venir » ouvert, placé à sa frontière', async (t: TestContext) => {
+  const app = makeApp();
+  t.mock.method(api, 'notifRead', async () => null);
+  t.mock.method(api, 'notifUnread', async () => ({ count: 0 }));
+  app.loadTab = () => {};
+  app.dropHistoryEntries = () => {};
+  app.state.me = { username: 'Ben', role: 'membre' };
+  app.state.tab = 'profil';
+  app.openNotified({ id: 3, ep: null, upcoming: true });
+  assert.equal(app.state.tab, 'encours');
+  assert.equal(app.state.upcomingOpen, true);
+  assert.equal(app.pendingScroll, 'upcoming');
+  assert.deepEqual(app.state.stack, []);
+});
+
+test('page Notifications : chargée à l\'ouverture, cloche remise à zéro, lues côté serveur jusqu\'à la plus récente', async (t: TestContext) => {
+  const app = makeApp();
+  const items = [{ id: 8, read: false }, { id: 5, read: true }];
+  t.mock.method(api, 'notifications', async () => ({ items }));
+  const upTo = t.mock.method(api, 'notifReadUpTo', async () => null);
+  app.state.me = { username: 'Ben', role: 'membre' };
+  app.state.unread = 1;
+  app.useHistory = false;
+  app.openNotifs();
+  assert.deepEqual(app.state.stack, [{ type: 'notifs', show: 0 }]);
+  app.ensureTop();
+  await idle(app); await tick();
+  assert.deepEqual(app.state.notifs, items);
+  assert.equal(app.state.unread, 0);
+  assert.deepEqual(upTo.mock.calls.map((c: any) => c.arguments[0]), [8]);
 });
 
 test('Recochage rendu tel qu’avant : l’épisode quitte le haut de l’historique pour sa date d’origine, ou en sort s’il est plus ancien que les pages chargées', () => {

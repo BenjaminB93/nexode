@@ -157,3 +157,33 @@ export function notifTarget(src) {
   const name = get('name');
   return { show, name: typeof name === 'string' ? name : '', season, number, ep };
 }
+
+/**
+ * Notification touchée : id dans l'historique (null : notification de test ou ancien service worker),
+ * fiche d'épisode à ouvrir, ou « À venir » (résumé « Cette semaine »).
+ * @typedef {{ id: number | null, ep: ReturnType<typeof notifTarget>, upcoming: boolean }} NotifOpen
+ */
+
+/** @param {unknown} v */
+function idOf(v) {
+  const n = Number(v);
+  return v !== null && v !== '' && Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/** Adresse d'ouverture /?notif=…&upcoming=1 ou /?notif=…&show=… @param {URLSearchParams} q @returns {NotifOpen | null} */
+export function notifFromUrl(q) {
+  const id = idOf(q.get('notif'));
+  const upcoming = q.get('upcoming') === '1';
+  const ep = upcoming ? null : notifTarget(q);
+  return id === null && !ep && !upcoming ? null : { id, ep, upcoming };
+}
+
+/** Message du service worker (appli déjà ouverte). @param {any} data @returns {NotifOpen | null} */
+export function notifFromMessage(data) {
+  if (!data || (data.type !== 'open-notif' && data.type !== 'open-episode')) return null;
+  const open = data.open && typeof data.open === 'object' ? data.open : {};
+  const id = idOf(data.id);
+  const upcoming = open.upcoming === true;
+  const ep = upcoming ? null : notifTarget(open);
+  return id === null && !ep && !upcoming ? null : { id, ep, upcoming };
+}

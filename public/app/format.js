@@ -118,6 +118,8 @@ export const CHIPS = {
 export const THEMES = [{ v: 'system', l: 'Système' }, { v: 'light', l: 'Clair' }, { v: 'dark', l: 'Sombre' }];
 export const THRESHOLDS = [{ v: '15', l: '15 jours' }, { v: '30', l: '30 jours' }, { v: '60', l: '2 mois' }, { v: '90', l: '3 mois' }];
 export const HOURS = Array.from({ length: 24 }, (_, h) => ({ v: String(h), l: h + ' h' }));
+/** Jours du résumé « Cette semaine » (0 = dimanche, comme le serveur), du lundi au dimanche. */
+export const WEEKDAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'].map((l, i) => ({ v: String((i + 1) % 7), l }));
 
 // Noms des pays fournis par le navigateur (codes ISO 3166-1) ; sans Intl.DisplayNames, le code s'affiche.
 const REGION_NAMES = (() => { try { return new Intl.DisplayNames(['fr'], { type: 'region' }); } catch { return null; } })();

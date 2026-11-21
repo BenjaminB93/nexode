@@ -259,9 +259,11 @@ export function dotView(d, size) {
   return html`<span class="dot" style="border: ${d.border}; background: ${d.bg}; transform: scale(${d.on ? 1 : 0.9})">${I.check(d.tick, size || 15, 3.5)}</span>`;
 }
 
-/** @param {string} title @param {any} [right] */
-export function header(title, right) {
-  return html`<header class="hdr"><h1 class="h1">${title}</h1>${right ? html`<span style="font-size: 13px; color: var(--muted)">${right}</span>` : null}</header>`;
+/** @param {string} title @param {any} [right] texte discret à droite @param {any} [action] bouton après ce texte */
+export function header(title, right, action) {
+  const text = right ? html`<span style="font-size: 13px; color: var(--muted)">${right}</span>` : null;
+  return html`<header class="hdr" style=${action ? 'padding-right: 8px' : null}><h1 class="h1">${title}</h1>${action
+    ? html`<span style="display: flex; align-items: center; gap: 4px">${text}${action}</span>` : text}</header>`;
 }
 
 /**

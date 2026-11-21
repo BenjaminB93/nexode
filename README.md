@@ -71,9 +71,9 @@ Web Push : le serveur s'identifie auprès des services push (Google, Apple, Mozi
 node src/cli/vapid-keys.ts        # sur le PC ; copier les deux lignes dans le .env du Pi, puis docker compose up -d
 ```
 
-Sans ces clés, l'appli tourne sans notifications (Profil l'indique). Elles exigent le HTTPS : en local, seul `localhost` fonctionne (navigateur du PC). Sur iPhone (iOS 16.4 et plus), l'appli doit être ajoutée à l'écran d'accueil (Partager › Sur l'écran d'accueil), sinon Safari ne propose pas les notifications.
+Sans ces clés, rien n'est envoyé (Profil l'indique), mais l'historique des notifications (cloche de « En cours ») est tenu. Elles exigent le HTTPS : en local, seul `localhost` fonctionne (navigateur du PC). Sur iPhone (iOS 16.4 et plus), l'appli doit être ajoutée à l'écran d'accueil (Partager › Sur l'écran d'accueil), sinon Safari ne propose pas les notifications.
 
-Envoi : chaque heure pile, chaque compte dont l'heure choisie est passée reçoit une notification par série suivie (hors De côté) ayant un épisode non vu qui sort ce jour-là, une seule fois par série et par jour. Les journaux (`docker compose logs app`) résument chaque envoi. Si `Caddyfile` a changé : `docker compose restart caddy` (le fichier est monté seul, le conteneur garde sinon l'ancienne version). Les anciennes images s'accumulent : `docker image prune -f` de temps en temps.
+Envoi : chaque heure pile, pour chaque compte, dans son fuseau. Une fois l'heure choisie passée, une notification par série suivie (hors De côté) ayant un épisode non vu qui sort ce jour-là, une seule fois par série et par jour. Le jour et l'heure choisis pour « Cette semaine » (dimanche 9 h par défaut), un résumé des sorties des 7 jours suivants, rien si la semaine est vide. Tout est gardé 60 jours dans l'historique du compte ; un envoi qui échoue est réessayé dans la journée. Les journaux (`docker compose logs app`) résument chaque envoi. Si `Caddyfile` a changé : `docker compose restart caddy` (le fichier est monté seul, le conteneur garde sinon l'ancienne version). Les anciennes images s'accumulent : `docker image prune -f` de temps en temps.
 
 ## Sauvegarder
 

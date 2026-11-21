@@ -22,6 +22,7 @@ import { accountSheet, deleteSelfSheet, exportSheetView, linkSheetView, viewAdmi
 import { viewImport } from './views/import.js';
 import { viewAbout } from './views/about.js';
 import { viewStats } from './views/stats.js';
+import { viewNotifs } from './views/notifs.js';
 
 /** Glissement à dépasser pour valider un swipe (px). */
 export const THRESHOLD = 110;
@@ -41,7 +42,7 @@ function loadTheme() {
 }
 
 /** Vue empilée : explorateur (show = id de série) ou écran de compte ouvert depuis Profil (show = 0).
- * @typedef {{ type: 'show' | 'season' | 'episode' | 'invites' | 'admin' | 'import' | 'about' | 'stats', show: number, name?: string, season?: number, number?: number, ep?: number }} View */
+ * @typedef {{ type: 'show' | 'season' | 'episode' | 'invites' | 'admin' | 'import' | 'about' | 'stats' | 'notifs', show: number, name?: string, season?: number, number?: number, ep?: number }} View */
 
 /** @param {View} v */
 const viewKey = (v) => v.type + ':' + v.show + ':' + (v.season ?? '') + ':' + (v.ep ?? '');
@@ -89,6 +90,7 @@ const viewKey = (v) => v.type + ':' + v.show + ':' + (v.season ?? '') + ':' + (v
  *   delSelf: DelSelf | null, imp: ImportState,
  *   push: import('./push.js').PushState | null, pushBusy: boolean, about: any,
  *   stats: any, statsBar: number | null, statsRange: string, statsUnfollowed: boolean,
+ *   unread: number, notifs: any[] | null,
  * }} State
  */
 
@@ -140,6 +142,7 @@ function initialState(theme) {
     invites: null, users: null, creatingInvite: false, resetBusy: false,
     linkSheet: null, account: null, exportSheet: null, delSelf: null, imp: emptyImport(),
     push: null, pushBusy: false, about: null, stats: null, statsBar: null, statsRange: 'all', statsUnfollowed: true,
+    unread: 0, notifs: null,
   };
 }
 
@@ -219,12 +222,15 @@ export class App extends Component {
     this.onTouchEnd = () => this.pullEnd();
     this.onWheel = (/** @type {WheelEvent} */ ev) => this.handleWheel(ev);
     this.onPop = (/** @type {PopStateEvent} */ ev) => this.handlePop(ev);
-    // Notification touchée alors que l'appli est ouverte : le service worker transmet la cible.
+    // Appli ouverte : notification reçue (cloche à jour) ou touchée (le service worker transmet la cible).
     this.onWorkerMessage = (/** @type {MessageEvent} */ ev) => {
-      const t = ev.data && ev.data.type === 'open-episode' ? P.notifTarget(ev.data.open || {}) : null;
-      if (t) this.openNotified(t);
+      if (ev.data && ev.data.type === 'notif') { this.loadUnread(); return; }
+      const n = P.notifFromMessage(ev.data);
+      if (n) this.openNotified(n);
     };
-    /** @type {ReturnType<typeof P.notifTarget>} épisode à ouvrir dès la session ouverte (notification touchée) */
+    // Retour au premier plan : des notifications ont pu arriver.
+    this.onVisible = () => { if (document.visibilityState === 'visible') this.loadUnread(); };
+    /** @type {import('./push.js').NotifOpen | null} notification touchée, traitée dès la session ouverte */
     this.pendingOpen = null;
     this.onSearchInput = (/** @type {Event} */ ev) => this.searchInput(/** @type {HTMLInputElement} */ (ev.currentTarget).value);
     /** L'entrée d'historique de la feuille ouverte est en place. */
@@ -248,10 +254,11 @@ export class App extends Component {
   }
 
   componentDidMount() {
-    // Ouvert par une notification (/?show=…&ep=…) : l'épisode s'ouvrira par-dessus la timeline, l'adresse redevient '/'.
-    this.pendingOpen = P.notifTarget(new URLSearchParams(location.search));
+    // Ouvert par une notification (/?notif=…) : traitée une fois la session ouverte, l'adresse redevient '/'.
+    this.pendingOpen = P.notifFromUrl(new URLSearchParams(location.search));
     if (this.pendingOpen) { try { history.replaceState(history.state, '', '/'); } catch { /* adresse inchangée */ } }
     if (P.pushSupported()) navigator.serviceWorker.addEventListener('message', this.onWorkerMessage);
+    document.addEventListener('visibilitychange', this.onVisible);
     this.mqLight = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
     if (this.mqLight) this.mqLight.addEventListener('change', () => { if (this.state.theme === 'system') this.applyTheme('system'); });
     this.applyTheme(this.state.theme);
@@ -462,6 +469,7 @@ export class App extends Component {
     if (!top) return;
     if (top.type === 'import') return;
     if (top.type === 'about') this.loadAbout();
+    else if (top.type === 'notifs') { if (!this.state.notifs) this.loadNotifs(); }
     else if (top.type === 'stats') this.loadStats();
     else if (top.type === 'invites') this.loadInvites();
     else if (top.type === 'admin') this.loadUsers();
@@ -895,22 +903,55 @@ export class App extends Component {
   }
 
   // ---------- notifications ----------
-  /** Session ouverte (démarrage ou connexion) : épisode d'une notification touchée, état des notifications de l'appareil. */
+  /** Session ouverte (démarrage ou connexion) : notification touchée, cloche, état des notifications de l'appareil. */
   signedIn() {
-    const t = this.pendingOpen;
+    const n = this.pendingOpen;
     this.pendingOpen = null;
-    if (t) this.openNotified(t);
+    if (n) this.openNotified(n);
+    else this.loadUnread();
     this.initPush();
   }
 
-  /** Fiche de l'épisode d'une notification, par-dessus l'écran courant (« retour » y ramène). @param {NonNullable<ReturnType<typeof P.notifTarget>>} t */
-  openNotified(t) {
-    if (this.state.auth || !this.state.me) { this.pendingOpen = t; return; }
+  /**
+   * Notification touchée : marquée lue ; fiche de l'épisode par-dessus l'écran courant (« retour » y ramène),
+   * ou « À venir » ouvert dans « En cours » (résumé « Cette semaine »).
+   * @param {import('./push.js').NotifOpen} n
+   */
+  openNotified(n) {
+    if (this.state.auth || !this.state.me) { this.pendingOpen = n; return; }
+    if (n.id !== null) api.notifRead(n.id).catch(() => {}).then(() => this.loadUnread());
+    this.setState(NO_OVERLAY);
+    if (n.upcoming) { this.showUpcoming(); return; }
+    const t = n.ep;
+    if (!t) return;
     // Timeline pas encore placée : au retour, elle se cale sur « À regarder » (aucune position mémorisée).
     const unplaced = this.pendingScroll === 'anchor';
-    this.setState(NO_OVERLAY);
     this.push(this.epView(t.show, t.name || undefined, { id: t.ep, season: t.season, number: t.number }));
     if (unplaced) { this.savedRel = null; this.savedTop = null; }
+  }
+
+  /** « En cours » avec « À venir » ouvert, affiché à sa frontière. */
+  showUpcoming() {
+    if (this.state.tab !== 'encours' || this.state.stack.length) this.goTab('encours');
+    this.pendingScroll = 'upcoming';
+    this.setState({ upcomingOpen: true });
+  }
+
+  /** Nombre de notifications non lues (cloche). Un échec garde la valeur affichée. */
+  loadUnread() {
+    if (this.state.auth || !this.state.me) return;
+    const epoch = this.epoch;
+    api.notifUnread().then((r) => { if (epoch === this.epoch) this.setState({ unread: r.count }); }, () => {});
+  }
+
+  // Page Notifications : relue à chaque ouverture. L'état lu affiché reste celui du chargement tant qu'on y est
+  // (y compris au retour d'une fiche ouverte depuis la page) ; le serveur, lui, les marque lues tout de suite.
+  openNotifs() { this.setState({ notifs: null }); this.push({ type: 'notifs', show: 0 }); }
+  loadNotifs() {
+    return this.once('notifs', () => this.read(() => api.notifications(), (d) => {
+      this.setState({ notifs: d.items, unread: 0 });
+      if (d.items.length) api.notifReadUpTo(d.items[0].id).catch(() => {});
+    }, () => { if (!this.state.notifs) this.setErr('notifs', true); }));
   }
 
   /** État de l'appareil ; la première fois, propose les notifications (ou l'installation sur iPhone). */
@@ -1333,6 +1374,7 @@ export class App extends Component {
     const top = st.stack[st.stack.length - 1];
     if (!top) return st.tab === 'decote' ? !!st.shelf : st.tab === 'series' ? !!st.mine : true;
     if (top.type === 'import' || top.type === 'about' || top.type === 'stats') return true;
+    if (top.type === 'notifs') return !!st.notifs;
     if (top.type === 'invites') return !!st.invites;
     if (top.type === 'admin') return !!st.users;
     if (top.type === 'show') return !!st.shows[top.show];
@@ -1448,6 +1490,7 @@ export class App extends Component {
     if (!p) return;                                  // données pas encore là : on placera au prochain rendu
     if (this.pendingScroll === 'restore' && this.savedRel != null) p.el.scrollTop = p.a.offsetTop - this.savedRel;
     else if (this.pendingScroll === 'restore' && this.savedTop != null) p.el.scrollTop = this.savedTop;
+    else if (this.pendingScroll === 'upcoming') p.el.scrollTop = p.a.offsetTop + p.a.offsetHeight;
     else p.el.scrollTop = p.A;
     this.pendingScroll = null;
   }
@@ -1584,6 +1627,7 @@ export class App extends Component {
     if (top && top.type === 'import') screen = viewImport(this, st.imp);
     else if (top && top.type === 'about') screen = viewAbout(this, st);
     else if (top && top.type === 'stats') screen = viewStats(this, st);
+    else if (top && top.type === 'notifs') screen = viewNotifs(this, st);
     else if (top && top.type === 'invites') screen = viewInvites(this, st);
     else if (top && top.type === 'admin') screen = viewAdmin(this, st);
     else if (top && top.type === 'show') screen = viewShow(this, st, top);

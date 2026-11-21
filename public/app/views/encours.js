@@ -6,13 +6,21 @@ import { I } from '../icons.js';
 import { cap, code, dayLabel, epTitle, fDay, fShort, inDays } from '../format.js';
 import { header, loadError, phLine, poster, swipeShell } from '../components.js';
 
+/** Cloche : page Notifications ; point ambre s'il y a des non lues. @param {import('../app.js').App} app @param {any} st */
+function bell(app, st) {
+  const n = st.unread || 0;
+  return html`<button type="button" class="iconbtn" style="position: relative; color: var(--muted)" onClick=${() => app.openNotifs()}
+    aria-label=${n ? 'Notifications, ' + n + (n > 1 ? ' non lues' : ' non lue') : 'Notifications'}>${I.bell()}
+    <span aria-hidden="true" style="position: absolute; top: 10px; right: 10px; width: 9px; height: 9px; border-radius: 5px; background: var(--accent-solid); box-shadow: 0 0 0 2px var(--bg); visibility: ${n ? 'visible' : 'hidden'}"></span></button>`;
+}
+
 /** @param {import('../app.js').App} app @param {any} st */
 export function viewEncours(app, st) {
   const today = app.today();
   const tl = st.tl;
   if (!tl) {
     return html`<div class="screen">
-      ${header('En cours')}
+      ${header('En cours', null, bell(app, st))}
       <div class="scroll body">${st.errs.tl ? loadError(() => app.loadTimeline()) : null}</div>
     </div>`;
   }
@@ -98,7 +106,7 @@ export function viewEncours(app, st) {
 
   return html`
     <div class="screen">
-      ${header('En cours', fDay(today, today))}
+      ${header('En cours', fDay(today, today), bell(app, st))}
       <div class="scroll" ref=${app.setScroller} onScroll=${app.onScroll} onTouchStart=${app.onTouchStart} onTouchMove=${app.onTouchMove} onTouchEnd=${app.onTouchEnd} onTouchCancel=${app.onTouchEnd} onWheel=${app.onWheel}
         style="position: absolute; left: 0; right: 0; top: 64px; bottom: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; padding: 0 16px">
         <div ref=${app.setContent}>
