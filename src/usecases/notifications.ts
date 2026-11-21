@@ -6,7 +6,8 @@ import { type Ctx, nowIso } from './context.ts';
 
 export type NotificationItem = {
   id: number; kind: 'episodes' | 'week'; createdAt: string; title: string; body: string; read: boolean;
-  open: NotifTarget | null;          // sorties : fiche de l'épisode (absente pour les entrées reprises de l'ancienne trace)
+  show: number | null;               // sorties : série (seule cible des entrées reprises de l'ancienne trace, sans épisode)
+  open: NotifTarget | null;          // sorties : fiche de l'épisode
   entries: WeekEntry[] | null;       // « Cette semaine » : liste complète (la notification est tronquée)
 };
 
@@ -17,7 +18,7 @@ export function notifications(ctx: Ctx): { items: NotificationItem[] } {
       const data = JSON.parse(n.data) as NotifContent['data'];
       return {
         id: n.id, kind: n.kind, createdAt: n.createdAt, title: n.title, body: n.body, read: n.readAt !== null,
-        open: data.open ?? null, entries: data.entries ?? null,
+        show: n.showId, open: data.open ?? null, entries: data.entries ?? null,
       };
     }),
   };

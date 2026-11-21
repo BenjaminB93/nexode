@@ -424,6 +424,11 @@ test('GET /api/notifications : plus récentes d\'abord, lu tel qu\'au moment de 
   assert.deepEqual(list.body.items[0].entries, entries);
   assert.equal(list.body.items[0].open, null);
   assert.deepEqual(list.body.items[1].open, open);
+  // Entrée reprise de l'ancienne trace : série seule, sans épisode.
+  const old = (a.db.prepare(`INSERT INTO notifications (user_id, kind, day, show_id, title, body, data, created_at, read_at)
+    VALUES (?, 'episodes', '2026-11-12', 7, 'S', 'Nouveaux épisodes', '{}', ?, ?) RETURNING id`).get(ben.id, NOW, NOW) as { id: number }).id;
+  const legacy = (await a.req('GET', '/api/notifications', ben.cookie)).body.items.find((i: { id: number }) => i.id === old);
+  assert.deepEqual([legacy.show, legacy.open], [7, null]);
   // Page affichée : lues jusqu'à n1 seulement (n2 arrivée après).
   assert.equal((await a.req('POST', '/api/notifications/read', ben.cookie, { upTo: n1 })).status, 204);
   assert.deepEqual((await a.req('GET', '/api/notifications/unread', ben.cookie)).body, { count: 1 });
