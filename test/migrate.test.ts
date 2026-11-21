@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from '../src/db/index.ts';
-import { migrate } from '../src/db/migrate.ts';
+import { MIGRATIONS_DIR, migrate } from '../src/db/migrate.ts';
 
 function withDir(files: Record<string, string>, fn: (dir: string) => void): void {
   const dir = mkdtempSync(join(tmpdir(), 'mig-'));
@@ -47,4 +47,21 @@ test('les migrations du projet s\'appliquent sur une base vide', () => {
   const db = openDb(':memory:');
   migrate(db);
   assert.equal(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys, 1);
+});
+
+test('007 : les envois déjà faits passent dans l\'historique, lus, et bloquent un second envoi le même jour', () => {
+  const files = Object.fromEntries(readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql'))
+    .map((f) => [f, readFileSync(join(MIGRATIONS_DIR, f), 'utf8')]));
+  const before = Object.fromEntries(Object.entries(files).filter(([f]) => Number(f.slice(0, 3)) < 7));
+  const db = openDb(':memory:');
+  withDir(before, (dir) => migrate(db, dir));
+  db.prepare(`INSERT INTO users (id, username, username_key, pw_hash, created_at) VALUES (1, 'ben', 'ben', '!', '2026-11-01T00:00:00Z')`).run();
+  db.prepare(`INSERT INTO shows (id, name, original_name, original_language, overview, status, refreshed_at)
+    VALUES (7, 'Severance', 'Severance', 'en', '', 'returning', '2026-11-01T00:00:00Z')`).run();
+  db.prepare(`INSERT INTO notifications_sent (user_id, show_id, day, sent_at) VALUES (1, 7, '2026-11-20', '2026-11-20T08:00:00Z')`).run();
+  migrate(db);
+  assert.deepEqual({ ...db.prepare('SELECT kind, day, show_id, title, read_at FROM notifications').get() },
+    { kind: 'episodes', day: '2026-11-20', show_id: 7, title: 'Severance', read_at: '2026-11-20T08:00:00Z' });
+  assert.throws(() => db.prepare(`INSERT INTO notifications (user_id, kind, day, show_id, title, body, data, created_at)
+    VALUES (1, 'episodes', '2026-11-20', 7, 'x', 'y', '{}', 'z')`).run(), /UNIQUE/);
 });

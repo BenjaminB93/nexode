@@ -40,12 +40,11 @@ scheduler.daily('maintenance', '04:30', async (signal) => {
   const refresh = r.refresh ? `, ${describeRefresh(r.refresh)}, ${(tmdb?.calls() ?? 0) - calls} appels TMDB` : '';
   console.log(`maintenance : ${describePurge(r.purgedResets)}${refresh}`);
 });
-if (push) {
-  scheduler.hourly('notifications', 0, async (signal) => {
-    const r = await sendDueNotifications({ db, push, signal });
-    if (r.sent || r.gone || r.failed) console.log(`notifications : ${describeNotify(r)}`);
-  });
-}
+// Sans clés VAPID, l'historique des notifications est tenu quand même (rien n'est envoyé).
+scheduler.hourly('notifications', 0, async (signal) => {
+  const r = await sendDueNotifications({ db, push: push || undefined, signal });
+  if (r.recorded || r.sent || r.gone || r.failed) console.log(`notifications : ${describeNotify(r)}`);
+});
 
 // Arrêt : plus de nouvelle tâche ni connexion ; la tâche en cours s'arrête entre deux séries, les requêtes en cours finissent.
 // Au plus tard après SHUTDOWN_MS (Docker tue à 10 s), sortie forcée. Un second signal sort tout de suite.

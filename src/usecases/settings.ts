@@ -10,10 +10,15 @@ export const SHELVE_AFTER_DAYS = [15, 30, 60, 90] as const;
 export type ShelveAfterDays = (typeof SHELVE_AFTER_DAYS)[number];
 
 // « me » de l'API : compte courant et ses réglages.
+// Notifications : sorties (notifNew, notifHour) et « Cette semaine » (weekOn, weekDay 0 = dimanche, weekHour), réglées par compte.
 export type Settings = {
-  username: string; role: Role; country: string; shelveAfterDays: number; notifHour: number; timezone: string;
+  username: string; role: Role; country: string; shelveAfterDays: number; timezone: string;
+  notifNew: boolean; notifHour: number; weekOn: boolean; weekDay: number; weekHour: number;
 };
-export type SettingsPatch = { country?: string; shelveAfterDays?: ShelveAfterDays; notifHour?: number };
+export type SettingsPatch = {
+  country?: string; shelveAfterDays?: ShelveAfterDays; notifNew?: boolean; notifHour?: number;
+  weekOn?: boolean; weekDay?: number; weekHour?: number;
+};
 
 export function getMe(db: Db, userId: number): Settings {
   const row = getUserSettings(db, userId);
@@ -39,7 +44,11 @@ export async function updateSettings(ctx: Ctx, patch: SettingsPatch): Promise<Se
   updateUserSettings(ctx.db, ctx.user.id, {
     country: patch.country ?? null,
     shelveAfterDays: patch.shelveAfterDays ?? null,
+    notifNew: patch.notifNew ?? null,
     notifHour: patch.notifHour ?? null,
+    weekOn: patch.weekOn ?? null,
+    weekDay: patch.weekDay ?? null,
+    weekHour: patch.weekHour ?? null,
   });
   return getSettings(ctx);
 }

@@ -50,7 +50,7 @@ export function countAdmins(db: Db): number {
 
 // Efface le compte et tout ce qui lui appartient. Ses invitations restent (created_by / used_by passent à NULL).
 export function deleteUserAndData(db: Db, id: number): void {
-  for (const table of ['watched', 'user_shows', 'push_subscriptions', 'notifications_sent', 'sessions', 'reset_tokens']) db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
+  for (const table of ['watched', 'user_shows', 'push_subscriptions', 'notifications', 'sessions', 'reset_tokens']) db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(id);
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
 }
 
@@ -199,21 +199,27 @@ export function getExportWatched(db: Db, userId: number): ExportWatchedRow[] {
 // ---------- réglages ----------
 
 export type UserSettingsRow = {
-  username: string; role: Role; country: string; shelveAfterDays: number; notifHour: number; timezone: string;
+  username: string; role: Role; country: string; shelveAfterDays: number; timezone: string;
+  notifNew: boolean; notifHour: number; weekOn: boolean; weekDay: number; weekHour: number;
 };
 
 export function getUserSettings(db: Db, id: number): UserSettingsRow | undefined {
-  return one<UserSettingsRow>(db, `SELECT username, role, country, shelve_after_days AS shelveAfterDays,
-    notif_hour AS notifHour, timezone FROM users WHERE id = ?`, id);
+  const row = one<Omit<UserSettingsRow, 'notifNew' | 'weekOn'> & { notifNew: number; weekOn: number }>(db, `SELECT username, role, country,
+    shelve_after_days AS shelveAfterDays, timezone, notif_new_on AS notifNew, notif_hour AS notifHour, week_on AS weekOn,
+    week_day AS weekDay, week_hour AS weekHour FROM users WHERE id = ?`, id);
+  return row && { ...row, notifNew: row.notifNew === 1, weekOn: row.weekOn === 1 };
 }
 
 // Champ null = inchangé.
 export function updateUserSettings(db: Db, id: number, s: {
-  country: string | null; shelveAfterDays: number | null; notifHour: number | null;
+  country: string | null; shelveAfterDays: number | null; notifNew: boolean | null; notifHour: number | null;
+  weekOn: boolean | null; weekDay: number | null; weekHour: number | null;
 }): void {
+  const flag = (b: boolean | null) => (b === null ? null : b ? 1 : 0);
   db.prepare(`UPDATE users SET country = coalesce(?, country), shelve_after_days = coalesce(?, shelve_after_days),
-    notif_hour = coalesce(?, notif_hour) WHERE id = ?`)
-    .run(s.country, s.shelveAfterDays, s.notifHour, id);
+    notif_new_on = coalesce(?, notif_new_on), notif_hour = coalesce(?, notif_hour), week_on = coalesce(?, week_on),
+    week_day = coalesce(?, week_day), week_hour = coalesce(?, week_hour) WHERE id = ?`)
+    .run(s.country, s.shelveAfterDays, flag(s.notifNew), s.notifHour, flag(s.weekOn), s.weekDay, s.weekHour, id);
 }
 
 // ---------- catalogue ----------
@@ -424,10 +430,12 @@ export function deletePushEndpoint(db: Db, endpoint: string): void {
   db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint);
 }
 
-// Comptes ayant au moins un appareil abonné.
-export function listPushUsers(db: Db): (UserRow & { notifHour: number })[] {
-  return all<UserRow & { notifHour: number }>(db, `SELECT ${USER_COLS}, u.notif_hour AS notifHour FROM users u
-    WHERE EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = u.id) ORDER BY u.id`);
+export type NotifUserRow = UserRow & { notifHour: number; notifNewOn: number; weekOn: number; weekDay: number; weekHour: number };
+
+// Tous les comptes : l'historique est tenu même sans appareil abonné.
+export function listNotifUsers(db: Db): NotifUserRow[] {
+  return all<NotifUserRow>(db, `SELECT ${USER_COLS}, u.notif_hour AS notifHour, u.notif_new_on AS notifNewOn,
+    u.week_on AS weekOn, u.week_day AS weekDay, u.week_hour AS weekHour FROM users u ORDER BY u.id`);
 }
 
 export type NotifEpisodeRow = { id: number; showId: number; season: number; number: number; title: string | null };
@@ -438,14 +446,67 @@ export function getNotifiableEpisodes(db: Db, userId: number, day: string): Noti
     FROM user_shows us JOIN episodes e ON e.show_id = us.show_id
     WHERE us.user_id = ? AND e.air_date = ? AND e.removed_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM watched w WHERE w.user_id = us.user_id AND w.episode_id = e.id)
-      AND NOT EXISTS (SELECT 1 FROM notifications_sent n WHERE n.user_id = us.user_id AND n.day = ? AND n.show_id = e.show_id)
+      AND NOT EXISTS (SELECT 1 FROM notifications n
+        WHERE n.user_id = us.user_id AND n.kind = 'episodes' AND n.day = ? AND n.show_id = e.show_id)
     ORDER BY e.show_id, e.season, e.number`, userId, day, day);
 }
 
-export function insertNotificationSent(db: Db, userId: number, showId: number, day: string, nowIso: string): void {
-  db.prepare('INSERT OR IGNORE INTO notifications_sent (user_id, show_id, day, sent_at) VALUES (?, ?, ?, ?)').run(userId, showId, day, nowIso);
+export type WeekEpisodeRow = { showId: number; name: string; season: number; number: number; airDate: string; finale: number };
+
+// Épisodes des séries de user_shows qui sortent entre from et to (inclus).
+export function getWeekEpisodes(db: Db, userId: number, from: string, to: string): WeekEpisodeRow[] {
+  return all<WeekEpisodeRow>(db, `SELECT e.show_id AS showId, s.name, e.season, e.number, e.air_date AS airDate, e.finale
+    FROM user_shows us JOIN episodes e ON e.show_id = us.show_id JOIN shows s ON s.id = e.show_id
+    WHERE us.user_id = ? AND e.air_date BETWEEN ? AND ? AND e.removed_at IS NULL
+    ORDER BY e.air_date, e.show_id, e.season, e.number`, userId, from, to);
 }
 
-export function deleteNotificationsSentBefore(db: Db, day: string): void {
-  db.prepare('DELETE FROM notifications_sent WHERE day < ?').run(day);
+// Un résumé « Cette semaine » déjà créé depuis ce jour (inclus) : changer de jour en cours de semaine ne le double pas.
+export function hasWeekNotificationSince(db: Db, userId: number, day: string): boolean {
+  return one(db, `SELECT 1 FROM notifications WHERE user_id = ? AND kind = 'week' AND day >= ?`, userId, day) !== undefined;
+}
+
+export function insertNotification(db: Db, n: {
+  userId: number; kind: 'episodes' | 'week'; day: string; showId: number | null; title: string; body: string; data: unknown; createdAt: string;
+}): number {
+  const row = one<{ id: number }>(db, `INSERT INTO notifications (user_id, kind, day, show_id, title, body, data, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`, n.userId, n.kind, n.day, n.showId, n.title, n.body, JSON.stringify(n.data), n.createdAt);
+  return (row as { id: number }).id;
+}
+
+export type NotificationRow = {
+  id: number; kind: 'episodes' | 'week'; day: string; showId: number | null; title: string; body: string; data: string;
+  createdAt: string; readAt: string | null;
+};
+const NOTIF_COLS = 'id, kind, day, show_id AS showId, title, body, data, created_at AS createdAt, read_at AS readAt';
+
+// À envoyer : créées ce jour-là, pas encore remises à un appareil.
+export function listUnpushedNotifications(db: Db, userId: number, day: string): NotificationRow[] {
+  return all<NotificationRow>(db, `SELECT ${NOTIF_COLS} FROM notifications WHERE user_id = ? AND day = ? AND pushed_at IS NULL ORDER BY id`, userId, day);
+}
+
+export function setNotificationPushed(db: Db, id: number, nowIso: string): void {
+  db.prepare('UPDATE notifications SET pushed_at = ? WHERE id = ?').run(nowIso, id);
+}
+
+// Plus récentes d'abord.
+export function listNotifications(db: Db, userId: number): NotificationRow[] {
+  return all<NotificationRow>(db, `SELECT ${NOTIF_COLS} FROM notifications WHERE user_id = ? ORDER BY id DESC`, userId);
+}
+
+export function countUnreadNotifications(db: Db, userId: number): number {
+  return (one<{ n: number }>(db, 'SELECT count(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL', userId) as { n: number }).n;
+}
+
+// Lues jusqu'à upTo (inclus) : une notification arrivée après l'affichage de la page reste non lue.
+export function markNotificationsRead(db: Db, userId: number, upTo: number, nowIso: string): void {
+  db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND id <= ? AND read_at IS NULL').run(nowIso, userId, upTo);
+}
+
+export function markNotificationRead(db: Db, userId: number, id: number, nowIso: string): void {
+  db.prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND id = ? AND read_at IS NULL').run(nowIso, userId, id);
+}
+
+export function deleteNotificationsBefore(db: Db, iso: string): void {
+  db.prepare('DELETE FROM notifications WHERE created_at < ?').run(iso);
 }

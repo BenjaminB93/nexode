@@ -12,6 +12,7 @@ import { applyImport, matchShows } from '../usecases/import.ts';
 import { createInvite, listInvites, revokeInvite } from '../usecases/invites.ts';
 import { HISTORY_PAGE, decodeCursor, history, myShows, shelf, timeline } from '../usecases/lists.ts';
 import { tokenHash } from '../infra/secrets.ts';
+import { markAllRead, markRead, notifications, unreadCount } from '../usecases/notifications.ts';
 import { requirePush, sendTest, subscribe, unsubscribe } from '../usecases/push.ts';
 import { setRelation } from '../usecases/relation.ts';
 import { search } from '../usecases/search.ts';
@@ -55,11 +56,15 @@ export function createApi(deps: ApiDeps): Hono<AuthEnv> {
   // Champs facultatifs ; tout est validé avant la moindre écriture.
   api.patch('/me', async (c) => {
     const ctx = ctxOf(c);
-    const body = await jsonBody(c, ['country', 'shelveAfterDays', 'notifHour']);
+    const body = await jsonBody(c, ['country', 'shelveAfterDays', 'notifNew', 'notifHour', 'weekOn', 'weekDay', 'weekHour']);
     const patch: SettingsPatch = {};
     if (body.country !== undefined) patch.country = str(body.country, 'country', 2);
     if (body.shelveAfterDays !== undefined) patch.shelveAfterDays = intOneOf(body.shelveAfterDays, SHELVE_AFTER_DAYS, 'shelveAfterDays');
+    if (body.notifNew !== undefined) patch.notifNew = bool(body.notifNew, 'notifNew');
     if (body.notifHour !== undefined) patch.notifHour = intRange(body.notifHour, 0, 23, 'notifHour');
+    if (body.weekOn !== undefined) patch.weekOn = bool(body.weekOn, 'weekOn');
+    if (body.weekDay !== undefined) patch.weekDay = intRange(body.weekDay, 0, 6, 'weekDay');
+    if (body.weekHour !== undefined) patch.weekHour = intRange(body.weekHour, 0, 23, 'weekHour');
     return c.json(await updateSettings(ctx, patch));
   });
 
@@ -118,6 +123,28 @@ export function createApi(deps: ApiDeps): Hono<AuthEnv> {
     const push = requirePush(deps.push);
     const body = await jsonBody(c, ['endpoint']);
     return c.json(await sendTest(ctx, push, str(body.endpoint, 'endpoint', 1000)));
+  });
+
+  // ---------- historique des notifications (par compte) ----------
+
+  api.get('/notifications', (c) => c.json(notifications(ctxOf(c))));
+
+  api.get('/notifications/unread', (c) => c.json(unreadCount(ctxOf(c))));
+
+  // Page affichée : lues jusqu'à upTo (id le plus récent affiché).
+  api.post('/notifications/read', async (c) => {
+    const ctx = ctxOf(c);
+    const body = await jsonBody(c, ['upTo']);
+    markAllRead(ctx, jsonId(body.upTo, 'upTo'));
+    return c.body(null, 204);
+  });
+
+  // Notification touchée sur l'appareil.
+  api.post('/notifications/:id/read', async (c) => {
+    const ctx = ctxOf(c);
+    await noBody(c);
+    markRead(ctx, positiveId(c.req.param('id'), 'id'));
+    return c.body(null, 204);
   });
 
   // ---------- parrainages ----------

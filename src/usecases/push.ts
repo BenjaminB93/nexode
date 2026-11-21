@@ -32,7 +32,7 @@ export function unsubscribe(ctx: Ctx, endpoint: string): void {
 export async function sendTest(ctx: Ctx, push: Push, endpoint: string): Promise<{ result: 'sent' | 'gone' | 'failed' }> {
   const sub = getPushSubscription(ctx.db, ctx.user.id, endpoint);
   if (!sub) throw new NotFoundError('abonnement');
-  const result = await push.send(sub, { title: 'Notifications activées', body: 'Elles arriveront ici à l\'heure choisie.', tag: 'test', open: null });
+  const result = await push.send(sub, { id: null, title: 'Notifications activées', body: 'Elles arriveront ici à l\'heure choisie.', tag: 'test', open: null });
   if (result === 'gone') deletePushEndpoint(ctx.db, endpoint);
   return { result };
 }

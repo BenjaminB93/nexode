@@ -72,6 +72,20 @@ test('ensureShow : champs de la série, des saisons et des épisodes', async () 
   assert.match(e.overview, /^Alors qu'une pandémie/);
 });
 
+test('fin de saison : episode_type « finale » de TMDB, mis à jour au rafraîchissement', async () => {
+  const t = setup();
+  const s1 = t.body(TLOU_SEASONS)['season/1'].episodes;
+  s1.at(-1).episode_type = 'finale';
+  s1[3].episode_type = 'mid_season';
+  await t.catalog.ensureShow(TLOU);
+  const finales = () => t.all('SELECT season, number FROM episodes WHERE show_id = ? AND finale = 1', TLOU);
+  assert.deepEqual(finales(), [{ season: 1, number: s1.length }]);
+  delete s1.at(-1).episode_type;
+  t.advance(25 * HOUR);
+  await t.catalog.refreshShow(TLOU);
+  assert.deepEqual(finales(), []);
+});
+
 test('saison 0 (spéciaux) ignorée, statut TMDB inconnu → unknown', async () => {
   const t = setup();
   t.body(TLOU_SHOW).seasons.unshift({ season_number: 0, name: 'Épisodes spéciaux' });

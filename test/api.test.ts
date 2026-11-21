@@ -214,16 +214,16 @@ test('GET /api/me : forme et valeurs par défaut', async () => {
   const { call } = setup();
   const r = await call('GET', '/api/me');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { username: 'dev', role: 'membre', country: 'FR', shelveAfterDays: 30, notifHour: 9, timezone: 'Europe/Paris' });
+  assert.deepEqual(r.body, { username: 'dev', role: 'membre', country: 'FR', shelveAfterDays: 30, timezone: 'Europe/Paris', notifNew: true, notifHour: 9, weekOn: true, weekDay: 0, weekHour: 9 });
 });
 
 test('PATCH /api/me : champs facultatifs, persistance, réponse = GET /api/me', async () => {
   const { call } = setup();
   const a = await call('PATCH', '/api/me', { country: 'CH' });
   assert.equal(a.status, 200);
-  assert.deepEqual(a.body, { username: 'dev', role: 'membre', country: 'CH', shelveAfterDays: 30, notifHour: 9, timezone: 'Europe/Paris' });
+  assert.deepEqual(a.body, { username: 'dev', role: 'membre', country: 'CH', shelveAfterDays: 30, timezone: 'Europe/Paris', notifNew: true, notifHour: 9, weekOn: true, weekDay: 0, weekHour: 9 });
   const b = await call('PATCH', '/api/me', { shelveAfterDays: 15, notifHour: 23 });
-  assert.deepEqual(b.body, { username: 'dev', role: 'membre', country: 'CH', shelveAfterDays: 15, notifHour: 23, timezone: 'Europe/Paris' });
+  assert.deepEqual(b.body, { username: 'dev', role: 'membre', country: 'CH', shelveAfterDays: 15, timezone: 'Europe/Paris', notifNew: true, notifHour: 23, weekOn: true, weekDay: 0, weekHour: 9 });
   assert.deepEqual((await call('PATCH', '/api/me', {})).body, b.body);
   assert.deepEqual((await call('GET', '/api/me')).body, b.body);
   for (const country of ['FR', 'BE', 'CH', 'CA', 'GB']) assert.equal((await call('PATCH', '/api/me', { country })).body.country, country);

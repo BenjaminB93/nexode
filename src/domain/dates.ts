@@ -31,6 +31,15 @@ function dayToUtcMs(day: string): number {
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
 
+export function addDays(day: string, n: number): string {
+  return new Date(dayToUtcMs(day) + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+// Jour de la semaine : 0 = dimanche … 6 = samedi.
+export function weekdayOf(day: string): number {
+  return new Date(dayToUtcMs(day)).getUTCDay();
+}
+
 // Nombre de jours calendaires de a à b (négatif si b est avant a).
 export function daysBetween(a: string, b: string): number {
   return Math.round((dayToUtcMs(b) - dayToUtcMs(a)) / DAY_MS);

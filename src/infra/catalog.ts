@@ -30,6 +30,7 @@ type TmdbEpisode = {
   air_date?: string | null;
   runtime?: number | null;
   still_path?: string | null;
+  episode_type?: string | null;   // 'standard' | 'mid_season' | 'finale'
 };
 
 type TmdbSeason = {
@@ -73,6 +74,7 @@ type EpisodeRow = {
   air_date: string | null;
   runtime: number | null;
   still_path: string | null;
+  finale: number;
 };
 
 type SeasonRow = { number: number; name: string; overview: string; air_date: string | null; poster_path: string | null };
@@ -168,6 +170,7 @@ export function createCatalog({ db, tmdb, now = () => new Date(), warn = console
           air_date: orNull(e.air_date),
           runtime: e.runtime ?? null,
           still_path: orNull(e.still_path),
+          finale: e.episode_type === 'finale' ? 1 : 0,
         });
       }
     }
@@ -207,12 +210,12 @@ export function createCatalog({ db, tmdb, now = () => new Date(), warn = console
       db.prepare('UPDATE episodes SET removed_at = ? WHERE show_id = ? AND removed_at IS NULL').run(now().toISOString(), showId);
 
       const upsertEpisode = db.prepare(`
-        INSERT INTO episodes (id, show_id, season, number, title, title_is_vo, overview, air_date, runtime, still_path)
-        VALUES (:id, :show_id, :season, :number, :title, :title_is_vo, :overview, :air_date, :runtime, :still_path)
+        INSERT INTO episodes (id, show_id, season, number, title, title_is_vo, overview, air_date, runtime, still_path, finale)
+        VALUES (:id, :show_id, :season, :number, :title, :title_is_vo, :overview, :air_date, :runtime, :still_path, :finale)
         ON CONFLICT (id) DO UPDATE SET
           show_id = excluded.show_id, season = excluded.season, number = excluded.number, title = excluded.title,
           title_is_vo = excluded.title_is_vo, overview = excluded.overview, air_date = excluded.air_date,
-          runtime = excluded.runtime, still_path = excluded.still_path, removed_at = NULL
+          runtime = excluded.runtime, still_path = excluded.still_path, finale = excluded.finale, removed_at = NULL
       `);
       for (const e of episodes) upsertEpisode.run({ show_id: showId, ...e });
 

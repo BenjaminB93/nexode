@@ -65,7 +65,7 @@ test('connexion : 200 { me }, cookie HttpOnly/Lax/Path=/ 180 j, jeton stocké ha
   s.user('camille', 'admin');
   const r = await s.req('POST', '/api/auth/login', { body: { username: 'camille', password: PW } });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { me: { username: 'camille', role: 'admin', country: 'FR', shelveAfterDays: 30, notifHour: 9, timezone: 'Europe/Paris' } });
+  assert.deepEqual(r.body, { me: { username: 'camille', role: 'admin', country: 'FR', shelveAfterDays: 30, timezone: 'Europe/Paris', notifNew: true, notifHour: 9, weekOn: true, weekDay: 0, weekHour: 9 } });
   assert.equal(r.cookies.length, 1);
   const c = r.cookies[0] as string;
   assert.match(c, /^sid=[A-Za-z0-9_-]{43};/);
@@ -272,7 +272,7 @@ test('invitation : création (code jamais stocké en clair), consultation, inscr
 
   const r = await s.req('POST', '/api/auth/signup', { body: { code: inv.code, username: 'Léa', password: 'dix caract' } });
   assert.equal(r.status, 201, JSON.stringify(r.body));
-  assert.deepEqual(r.body, { me: { username: 'Léa', role: 'membre', country: 'FR', shelveAfterDays: 30, notifHour: 9, timezone: 'Europe/Paris' } });
+  assert.deepEqual(r.body, { me: { username: 'Léa', role: 'membre', country: 'FR', shelveAfterDays: 30, timezone: 'Europe/Paris', notifNew: true, notifHour: 9, weekOn: true, weekDay: 0, weekHour: 9 } });
   assert.match(r.cookies[0] as string, /^sid=[\w-]{43}; Max-Age=15552000; Path=\/; HttpOnly; SameSite=Lax$/);
   assert.equal((await s.req('GET', '/api/me', { cookie: cookieOf(r.cookies) })).body.username, 'Léa');
   const lea = s.db.prepare(`SELECT id, invited_by b, role FROM users WHERE username = 'Léa'`).get() as { id: number; b: number; role: string };
