@@ -9,7 +9,10 @@ x-logging: &logging
 
 services:
   nexode:
-    build: .
+    build:
+      context: .
+      # Étapes RUN sur le réseau de l'hôte : sur un pont Docker, le DNS de la box est bloqué par le filtre de sortie du serveur.
+      network: host
     restart: unless-stopped
     env_file: .env
     # Prioritaires sur .env : une copie de .env.example (HOST=127.0.0.1…) ne doit pas casser le conteneur.
