@@ -1,5 +1,5 @@
-# Appli + Caddy (reverse proxy HTTPS). Sur le Pi : docker compose up -d --build (voir README).
-# .env sert deux fois : env_file de l'appli, et substitution de ${SITE_DOMAIN} ci-dessous (Caddy ne reçoit que ce nom).
+# Appli seule, derrière un reverse proxy HTTPS séparé (voir README). Sur le Pi : docker compose up -d --build.
+# .env sert deux fois : env_file de l'appli, et substitution de ${SITE_DOMAIN} ci-dessous.
 
 x-logging: &logging
   driver: json-file
@@ -8,7 +8,7 @@ x-logging: &logging
     max-file: "3"
 
 services:
-  app:
+  nexode:
     build: .
     restart: unless-stopped
     env_file: .env
@@ -30,48 +30,17 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: 256m
-    # Aucun port publié : joignable seulement par Caddy, sur le réseau web.
+    # Résolveurs publics : le DNS embarqué de Docker interrogerait sinon celui de l'hôte, qu'un filtre de sortie peut bloquer.
+    dns:
+      - 9.9.9.9
+      - 1.1.1.1
+    # Aucun port publié : joignable seulement par le reverse proxy, sur nexode_edge.
     networks:
-      - web
+      - nexode_edge
     logging: *logging
 
-  caddy:
-    image: caddy:2.11.9
-    restart: unless-stopped
-    # Non-root, uid sans compte sur le Pi. L'image crée /data/caddy et /config/caddy en 1777 : les volumes nommés restent inscriptibles.
-    user: "10001:10001"
-    # Ports < 1024 ouverts à tout utilisateur dans le réseau du conteneur : aucune capacité nécessaire pour 80/443.
-    sysctls:
-      net.ipv4.ip_unprivileged_port_start: 0
-    depends_on:
-      - app
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    environment:
-      SITE_DOMAIN: "${SITE_DOMAIN:?SITE_DOMAIN manquant dans .env}"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    mem_limit: 128m
-    networks:
-      - web
-    logging: *logging
-
-# Réseau ponté ordinaire : l'appli doit sortir vers api.themoviedb.org (pas de internal: true).
+# Réseau partagé avec le reverse proxy, créé une fois : docker network create nexode_edge
+# Réseau ponté ordinaire : l'appli doit sortir vers api.themoviedb.org et les services push (pas de internal: true).
 networks:
-  web: {}
-
-# Certificats et clés ACME : à conserver (les recréer trop souvent bute sur les limites de Let's Encrypt).
-volumes:
-  caddy_data:
-  caddy_config:
+  nexode_edge:
+    external: true

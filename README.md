@@ -17,35 +17,43 @@ node --env-file-if-exists=.env src/cli/create-admin.ts camille
 
 ## Déployer sur le Raspberry Pi
 
-Deux conteneurs : l'appli, qui n'ouvre aucun port, et **Caddy**, seul joignable depuis Internet. Caddy reçoit les connexions sur 80/443, obtient et renouvelle tout seul le certificat HTTPS auprès de Let's Encrypt (qui vérifie, en joignant le Pi sur ces ports, que le domaine pointe bien vers lui), redirige `http://` vers `https://` et transmet les requêtes à l'appli.
+Le compose ne contient que l'appli, qui n'ouvre aucun port. Elle attend un **reverse proxy HTTPS** séparé (Caddy, par exemple), seul joignable depuis Internet, qui partage avec elle le réseau Docker externe `nexode_edge` et la joint sur `nexode:3000`. Le proxy obtient le certificat (Let's Encrypt), redirige `http://` vers `https://`, pose HSTS et doit être le **seul** proxy devant l'appli : avec `TRUST_PROXY=1`, l'adresse du client est lue dans la dernière entrée de `X-Forwarded-For`. Les autres en-têtes de sécurité (CSP, nosniff, Referrer-Policy, Permissions-Policy) sont posés par l'appli. Avec Caddy :
+
+```caddy
+nexode.exemple.fr {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy nexode:3000
+}
+```
 
 Prérequis :
 
 - Docker et le plugin compose sur le Pi (`docker compose version` répond).
 - Raspberry Pi OS désactive les limites mémoire des conteneurs (`cgroup_disable=memory`) : ajouter ` cgroup_enable=memory` à la fin de l'unique ligne de `/boot/firmware/cmdline.txt` puis redémarrer, sinon `mem_limit` est ignoré (avertissement au `docker compose up`). Un conteneur créé avant doit être recréé (`--force-recreate`).
-- Box : ports TCP 80 et 443 redirigés vers le Pi (UDP 443 en plus pour HTTP/3, facultatif).
-- Le nom de domaine (ex. `series.exemple.fr`) pointe vers l'adresse publique de la box.
+- Le reverse proxy en place, et le réseau créé : `docker network create nexode_edge`.
+- Le nom de domaine (ex. `nexode.exemple.fr`) pointe vers l'adresse publique de la box, qui redirige les ports 80 et 443 vers le proxy.
 
-Le code arrive sur le Pi par `git push` depuis le PC : `~/series` sur le Pi est un dépôt git dont les fichiers suivent chaque push (`updateInstead`). Le Pi n'accède à aucun dépôt distant ; `.env` et `data/`, ignorés par git, ne sont jamais touchés par un push.
+Le code arrive sur le Pi par `git push` depuis le PC : `~/nexode` sur le Pi est un dépôt git dont les fichiers suivent chaque push (`updateInstead`). Le Pi n'accède à aucun dépôt distant ; `.env` et `data/`, ignorés par git, ne sont jamais touchés par un push.
 
 Première installation :
 
 ```sh
 # Sur le Pi
-git init -b main ~/series && cd ~/series
+git init -b main ~/nexode && cd ~/nexode
 git config receive.denyCurrentBranch updateInstead
 
 # Sur le PC
-git remote add pi <utilisateur>@<IP du Pi>:series
+git remote add pi <utilisateur>@<IP du Pi>:nexode
 git push pi main
 
-# Sur le Pi, dans ~/series
+# Sur le Pi, dans ~/nexode
 mkdir data && sudo chown 1000:1000 data     # le conteneur tourne en utilisateur node (uid 1000)
 cp .env.example .env && chmod 600 .env
-nano .env                                   # SITE_DOMAIN=series.exemple.fr et TMDB_READ_TOKEN=…
+nano .env                                   # SITE_DOMAIN=nexode.exemple.fr et TMDB_READ_TOKEN=…
 docker compose up -d --build
-docker compose ps                           # app doit passer à « healthy »
-docker compose exec app node src/cli/create-admin.ts camille
+docker compose ps                           # nexode doit passer à « healthy »
+docker compose exec nexode node src/cli/create-admin.ts camille
 ```
 
 `SITE_URL` est déduit de `SITE_DOMAIN` (`https://…`) ; `HOST`, `PORT`, `DB_PATH`, `NODE_ENV` et `TRUST_PROXY` sont imposés par `docker-compose.yml`.
@@ -56,7 +64,7 @@ Depuis le PC, après commit :
 
 ```sh
 git push pi main
-ssh <utilisateur>@<IP du Pi> "cd series && docker compose up -d --build"
+ssh <utilisateur>@<IP du Pi> "cd nexode && docker compose up -d --build"
 ```
 
 Le push est refusé si un fichier suivi a été modifié directement sur le Pi (rien n'est écrasé).
@@ -73,32 +81,31 @@ node src/cli/vapid-keys.ts        # sur le PC ; copier les deux lignes dans le .
 
 Sans ces clés, rien n'est envoyé (Profil l'indique), mais l'historique des notifications (cloche de « En cours ») est tenu. Elles exigent le HTTPS : en local, seul `localhost` fonctionne (navigateur du PC). Sur iPhone (iOS 16.4 et plus), l'appli doit être ajoutée à l'écran d'accueil (Partager › Sur l'écran d'accueil), sinon Safari ne propose pas les notifications.
 
-Envoi : chaque heure pile, pour chaque compte, dans son fuseau. Une fois l'heure choisie passée, une notification par série suivie (hors De côté) ayant un épisode non vu qui sort ce jour-là, une seule fois par série et par jour. Le jour et l'heure choisis pour « Cette semaine » (dimanche 9 h par défaut), un résumé des sorties des 7 jours suivants, rien si la semaine est vide. Tout est gardé 60 jours dans l'historique du compte ; un envoi qui échoue est réessayé dans la journée. Les journaux (`docker compose logs app`) résument chaque envoi. Si `Caddyfile` a changé : `docker compose restart caddy` (le fichier est monté seul, le conteneur garde sinon l'ancienne version). Les anciennes images s'accumulent : `docker image prune -f` de temps en temps.
+Envoi : chaque heure pile, pour chaque compte, dans son fuseau. Une fois l'heure choisie passée, une notification par série suivie (hors De côté) ayant un épisode non vu qui sort ce jour-là, une seule fois par série et par jour. Le jour et l'heure choisis pour « Cette semaine » (dimanche 9 h par défaut), un résumé des sorties des 7 jours suivants, rien si la semaine est vide. Tout est gardé 60 jours dans l'historique du compte ; un envoi qui échoue est réessayé dans la journée. Les journaux (`docker compose logs nexode`) résument chaque envoi. Les anciennes images s'accumulent : `docker image prune -f` de temps en temps.
 
 ## Sauvegarder
 
 ```sh
-docker compose exec app node src/cli/backup.ts
+docker compose exec nexode node src/cli/backup.ts
 ```
 
 Copie cohérente de la base, même pendant que l'appli tourne, dans `data/sauvegardes/app-<date UTC>.sqlite`. Elle reste sur le Pi : la copier ailleurs, par exemple depuis le PC :
 
 ```sh
-scp <utilisateur>@<IP du Pi>:series/data/sauvegardes/app-2026-11-14_153012Z.sqlite .
+scp <utilisateur>@<IP du Pi>:nexode/data/sauvegardes/app-2026-11-14_153012Z.sqlite .
 ```
 
-Restaurer : `docker compose stop app`, remplacer `data/app.sqlite` par la sauvegarde (propriétaire 1000:1000), **supprimer** `data/app.sqlite-wal` et `data/app.sqlite-shm`, puis `docker compose start app`.
+Restaurer : `docker compose stop nexode`, remplacer `data/app.sqlite` par la sauvegarde (propriétaire 1000:1000), **supprimer** `data/app.sqlite-wal` et `data/app.sqlite-shm`, puis `docker compose start nexode`.
 
 ## Journaux
 
 ```sh
-docker compose logs -f app
-docker compose logs caddy        # obtention du certificat, erreurs de connexion
+docker compose logs -f nexode
 ```
 
 Docker garde au plus 3 × 10 Mo de journaux par conteneur.
 
-Chaque nuit à 4 h 30 (heure de Paris), l'appli met à jour depuis TMDB les séries suivies ou de côté et purge les sessions expirées ; une ligne « maintenance : … » apparaît dans les journaux. Pour la lancer tout de suite : `docker compose exec app node src/cli/refresh.ts`.
+Chaque nuit à 4 h 30 (heure de Paris), l'appli met à jour depuis TMDB les séries suivies ou de côté et purge les sessions expirées ; une ligne « maintenance : … » apparaît dans les journaux. Pour la lancer tout de suite : `docker compose exec nexode node src/cli/refresh.ts`.
 
 ## Versions
 
