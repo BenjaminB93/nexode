@@ -53,6 +53,16 @@ const unavailableCatalog: Catalog = {
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+// En-têtes de sécurité propres à l'appli, sur toutes les réponses. Le reverse proxy ne garde que le transport (HTTPS, HSTS).
+// CSP : scripts tous externes ; styles inline (attributs style des vues) ; affiches et logos servis par TMDB.
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://image.tmdb.org; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  'X-Content-Type-Options': 'nosniff',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+};
+// Valeur par défaut seulement : les pages à secret posent no-referrer.
+const DEFAULT_REFERRER_POLICY = 'strict-origin-when-cross-origin';
+
 // Pages dont l'adresse contient un secret (code d'invitation, jeton de réinitialisation) : servies par le front.
 const SECRET_PAGES = ['/invitation/:code', '/reinitialisation/:token'];
 
@@ -70,6 +80,12 @@ export function createApp(deps: AppDeps): Hono {
     trustProxy: deps.trustProxy ?? false,
     limits: deps.limits ?? { ...loginLimits(), tokenIp: new FailureLimiter() },
   };
+
+  app.use('*', async (c, next) => {
+    await next();
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
+    if (!c.res.headers.has('Referrer-Policy')) c.header('Referrer-Policy', DEFAULT_REFERRER_POLICY);
+  });
 
   // CSRF : une écriture venant d'une autre origine est refusée (en plus du JSON obligatoire et de SameSite=Lax).
   // Sans en-tête Origin (client hors navigateur), la requête passe : elle ne porte pas de cookie à l'insu de l'utilisateur.
