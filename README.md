@@ -29,9 +29,9 @@ nexode.exemple.fr {
 
 Prérequis :
 
-- Docker et le plugin compose sur le Pi (`docker compose version` répond).
-- Raspberry Pi OS désactive les limites mémoire des conteneurs (`cgroup_disable=memory`) : ajouter ` cgroup_enable=memory` à la fin de l'unique ligne de `/boot/firmware/cmdline.txt` puis redémarrer, sinon `mem_limit` est ignoré (avertissement au `docker compose up`). Un conteneur créé avant doit être recréé (`--force-recreate`).
-- Le reverse proxy en place, et le réseau créé : `docker network create nexode_edge`.
+- Docker et le plugin compose sur le Pi (`sudo docker compose version` répond).
+- Raspberry Pi OS désactive les limites mémoire des conteneurs (`cgroup_disable=memory`) : ajouter ` cgroup_enable=memory` à la fin de l'unique ligne de `/boot/firmware/cmdline.txt` puis redémarrer, sinon `mem_limit` est ignoré (avertissement au `sudo docker compose up`). Un conteneur créé avant doit être recréé (`--force-recreate`).
+- Le reverse proxy en place, et le réseau créé : `sudo docker network create nexode_edge`.
 - Le nom de domaine (ex. `nexode.exemple.fr`) pointe vers l'adresse publique de la box, qui redirige les ports 80 et 443 vers le proxy.
 
 Le code arrive sur le Pi par `git push` depuis le PC : `~/nexode` sur le Pi est un dépôt git dont les fichiers suivent chaque push (`updateInstead`). Le Pi n'accède à aucun dépôt distant ; `.env` et `data/`, ignorés par git, ne sont jamais touchés par un push.
@@ -51,9 +51,9 @@ git push pi main
 mkdir data && sudo chown 1000:1000 data     # le conteneur tourne en utilisateur node (uid 1000)
 cp .env.example .env && chmod 600 .env
 nano .env                                   # SITE_DOMAIN=nexode.exemple.fr et TMDB_READ_TOKEN=…
-docker compose up -d --build
-docker compose ps                           # nexode doit passer à « healthy »
-docker compose exec nexode node src/cli/create-admin.ts camille
+sudo docker compose up -d --build
+sudo docker compose ps                           # nexode doit passer à « healthy »
+sudo docker compose exec nexode node src/cli/create-admin.ts camille
 ```
 
 `SITE_URL` est déduit de `SITE_DOMAIN` (`https://…`) ; `HOST`, `PORT`, `DB_PATH`, `NODE_ENV` et `TRUST_PROXY` sont imposés par `docker-compose.yml`.
@@ -64,7 +64,7 @@ Depuis le PC, après commit :
 
 ```sh
 git push pi main
-ssh <utilisateur>@<IP du Pi> "cd nexode && docker compose up -d --build"
+ssh -t <utilisateur>@<IP du Pi> "cd nexode && sudo docker compose up -d --build"
 ```
 
 Le push est refusé si un fichier suivi a été modifié directement sur le Pi (rien n'est écrasé).
@@ -76,17 +76,17 @@ Les migrations de la base s'appliquent au démarrage.
 Web Push : le serveur s'identifie auprès des services push (Google, Apple, Mozilla, Microsoft) par une paire de clés **VAPID**. À générer une seule fois (en changer désabonne tous les appareils) :
 
 ```sh
-node src/cli/vapid-keys.ts        # sur le PC ; copier les deux lignes dans le .env du Pi, puis docker compose up -d
+node src/cli/vapid-keys.ts        # sur le PC ; copier les deux lignes dans le .env du Pi, puis sudo docker compose up -d
 ```
 
 Sans ces clés, rien n'est envoyé (Profil l'indique), mais l'historique des notifications (cloche de « En cours ») est tenu. Elles exigent le HTTPS : en local, seul `localhost` fonctionne (navigateur du PC). Sur iPhone (iOS 16.4 et plus), l'appli doit être ajoutée à l'écran d'accueil (Partager › Sur l'écran d'accueil), sinon Safari ne propose pas les notifications.
 
-Envoi : chaque heure pile, pour chaque compte, dans son fuseau. Une fois l'heure choisie passée, une notification par série suivie (hors De côté) ayant un épisode non vu qui sort ce jour-là, une seule fois par série et par jour. Le jour et l'heure choisis pour « Cette semaine » (dimanche 9 h par défaut), un résumé des sorties des 7 jours suivants, rien si la semaine est vide. Tout est gardé 60 jours dans l'historique du compte ; un envoi qui échoue est réessayé dans la journée. Les journaux (`docker compose logs nexode`) résument chaque envoi. Les anciennes images s'accumulent : `docker image prune -f` de temps en temps.
+Envoi : chaque heure pile, pour chaque compte, dans son fuseau. Une fois l'heure choisie passée, une notification par série suivie (hors De côté) ayant un épisode non vu qui sort ce jour-là, une seule fois par série et par jour. Le jour et l'heure choisis pour « Cette semaine » (dimanche 9 h par défaut), un résumé des sorties des 7 jours suivants, rien si la semaine est vide. Tout est gardé 60 jours dans l'historique du compte ; un envoi qui échoue est réessayé dans la journée. Les journaux (`sudo docker compose logs nexode`) résument chaque envoi. Les anciennes images s'accumulent : `sudo docker image prune -f` de temps en temps.
 
 ## Sauvegarder
 
 ```sh
-docker compose exec nexode node src/cli/backup.ts
+sudo docker compose exec nexode node src/cli/backup.ts
 ```
 
 Copie cohérente de la base, même pendant que l'appli tourne, dans `data/sauvegardes/app-<date UTC>.sqlite`. Elle reste sur le Pi : la copier ailleurs, par exemple depuis le PC :
@@ -95,17 +95,17 @@ Copie cohérente de la base, même pendant que l'appli tourne, dans `data/sauveg
 scp <utilisateur>@<IP du Pi>:nexode/data/sauvegardes/app-2026-11-14_153012Z.sqlite .
 ```
 
-Restaurer : `docker compose stop nexode`, remplacer `data/app.sqlite` par la sauvegarde (propriétaire 1000:1000), **supprimer** `data/app.sqlite-wal` et `data/app.sqlite-shm`, puis `docker compose start nexode`.
+Restaurer : `sudo docker compose stop nexode`, remplacer `data/app.sqlite` par la sauvegarde (propriétaire 1000:1000), **supprimer** `data/app.sqlite-wal` et `data/app.sqlite-shm`, puis `sudo docker compose start nexode`.
 
 ## Journaux
 
 ```sh
-docker compose logs -f nexode
+sudo docker compose logs -f nexode
 ```
 
 Docker garde au plus 3 × 10 Mo de journaux par conteneur.
 
-Chaque nuit à 4 h 30 (heure de Paris), l'appli met à jour depuis TMDB les séries suivies ou de côté et purge les sessions expirées ; une ligne « maintenance : … » apparaît dans les journaux. Pour la lancer tout de suite : `docker compose exec nexode node src/cli/refresh.ts`.
+Chaque nuit à 4 h 30 (heure de Paris), l'appli met à jour depuis TMDB les séries suivies ou de côté et purge les sessions expirées ; une ligne « maintenance : … » apparaît dans les journaux. Pour la lancer tout de suite : `sudo docker compose exec nexode node src/cli/refresh.ts`.
 
 ## Versions
 
