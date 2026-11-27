@@ -1,43 +1,49 @@
 import { localDate } from '../domain/dates.ts';
 import { type ShelfReason, buildShelf, buildToWatch, buildUpcoming } from '../domain/lists.ts';
 import { mainProviderBySeason } from '../domain/providers.ts';
-import {
-  type EpisodeRow, type HistoryCursor, type ProviderRow, type ShowRow, getHistory, getProvidersOfShows, getSeasonCounts, getUserShows,
-} from '../infra/repos.ts';
+import { type EpisodeRow, type HistoryCursor, type ShowRow, getHistory, getSeasonCounts, getUserShows } from '../infra/repos.ts';
 import { type Ctx, InvalidInputError, today } from './context.ts';
+import { seasonProvidersOf, unairedSeasons } from './providers.ts';
 import { type LoadedShow, episodeView, loadShows, seriesRow, showRef } from './state.ts';
 
 function followedShows(ctx: Pick<Ctx, 'db' | 'now' | 'user'>): LoadedShow[] {
   return [...loadShows(ctx, getUserShows(ctx.db, ctx.user.id).map((f) => f.showId)).values()];
 }
 
-// Saisons des épisodes que les cartes « À regarder » vont montrer (prochain et suivants connus du client), par série :
-// ce que le relevé de nuit des plateformes doit couvrir.
-export function toWatchSeasons(ctx: Pick<Ctx, 'db' | 'now' | 'user'>): Map<number, number[]> {
-  return new Map(buildToWatch(followedShows(ctx)).map((x) => [x.show.id, [...new Set([x.next, ...x.upNext].map((e) => e.season))]]));
+// Saisons des épisodes que montrent les cartes de la timeline, par série : « À regarder » (prochain et suivants connus du
+// client) et « À venir ». C'est ce que le relevé de nuit des plateformes doit couvrir.
+export function timelineSeasons(ctx: Pick<Ctx, 'db' | 'now' | 'user'>): Map<number, number[]> {
+  const entries = followedShows(ctx);
+  const out = new Map<number, Set<number>>();
+  const add = (showId: number, season: number) => out.set(showId, (out.get(showId) ?? new Set()).add(season));
+  for (const x of buildToWatch(entries)) for (const e of [x.next, ...x.upNext]) add(x.show.id, e.season);
+  for (const x of buildUpcoming(entries)) add(x.show.id, x.episode.season);
+  return new Map([...out].map(([id, seasons]) => [id, [...seasons].sort((a, b) => a - b)]));
 }
 
 // Écran « En cours » : À regarder + À venir.
-// providers : plateforme principale par saison (pays de l'utilisateur), pour le logo de la carte ; vide si rien en cache.
+// Logo des cartes : plateforme principale de la saison (pays de l'utilisateur), d'après le cache ; absente si inconnue.
+// « À regarder » reçoit celle de chaque saison (la carte change d'épisode au swipe), « À venir » celle de son épisode.
 export function timeline(ctx: Ctx) {
   const entries = followedShows(ctx);
   const toWatch = buildToWatch(entries);
-  const byShow = new Map<number, ProviderRow[]>();
-  for (const p of getProvidersOfShows(ctx.db, toWatch.map((x) => x.show.id), ctx.user.country)) byShow.set(p.showId, [...(byShow.get(p.showId) ?? []), p]);
-  const episodes = new Map(entries.map((s) => [s.show.id, s.episodes]));
-  const providersOf = (showId: number) => {
-    const of = (season: number) => (byShow.get(showId) ?? []).filter((p) => p.season === season)
-      .map((p) => ({ id: p.id, name: p.name, logoPath: p.logoPath }));
-    const seasons = [...new Set((episodes.get(showId) ?? []).map((e) => e.season))];
-    return mainProviderBySeason(seasons.map((n) => ({ season: n, items: of(n) })), of(0));
-  };
+  const upcoming = buildUpcoming(entries);
+  const day = today(ctx);
+  const shown = new Set([...toWatch.map((x) => x.show.id), ...upcoming.map((x) => x.show.id)]);
+  const shows = entries.filter((s) => shown.has(s.show.id)).map((s) => {
+    const seasons = [...new Set(s.episodes.map((e) => e.season))];
+    return { id: s.show.id, seasons, unaired: unairedSeasons(seasons, s.episodes, day) };
+  });
+  const main = new Map([...seasonProvidersOf(ctx.db, ctx.user.country, shows)].map(([id, list]) => [id, mainProviderBySeason(list)]));
   return {
-    today: today(ctx),
+    today: day,
     toWatch: toWatch.map((x) => ({
       show: showRef(x.show), next: episodeView(x.next), upNext: x.upNext.map(episodeView), remaining: x.remaining,
-      providers: providersOf(x.show.id),
+      providers: main.get(x.show.id) ?? {},
     })),
-    upcoming: buildUpcoming(entries).map((x) => ({ show: showRef(x.show), episode: episodeView(x.episode), more: x.more })),
+    upcoming: upcoming.map((x) => ({
+      show: showRef(x.show), episode: episodeView(x.episode), more: x.more, provider: main.get(x.show.id)?.[x.episode.season] ?? null,
+    })),
   };
 }
 

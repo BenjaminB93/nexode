@@ -2,10 +2,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Db } from '../db/index.ts';
 import { deleteExpiredSessions, deleteStaleResetTokens, listAllUsers, listTrackedShowIds } from '../infra/repos.ts';
 import type { Catalog } from '../ports.ts';
-import { toWatchSeasons } from './lists.ts';
+import { timelineSeasons } from './lists.ts';
 
 // Maintenance quotidienne : purge des sessions et liens périmés, rafraîchissement TMDB des séries suivies ou de côté,
-// puis plateformes des cartes « À regarder » (logo de la timeline).
+// puis plateformes des cartes de la timeline (logos).
 
 const DAY_MS = 86_400_000;
 export const RESET_KEEP_MS = 30 * DAY_MS;   // un lien de réinitialisation expiré ou utilisé reste 30 jours
@@ -56,14 +56,15 @@ export async function refreshTrackedShows(
   return report;
 }
 
-// Plateformes des séries de « À regarder » de chaque compte, dans son pays : seulement les saisons que les cartes montrent
-// (plus le relevé de la série), pour rester à environ 2 appels TMDB par série. Un relevé de moins de 24 h n'est pas refait.
-export async function refreshToWatchProviders(
+// Plateformes des séries de la timeline (« À regarder », « À venir ») de chaque compte, dans son pays : seulement les
+// saisons que les cartes montrent (plus le relevé de la série), environ 2 appels TMDB par série. Un relevé de moins de 24 h
+// n'est pas refait.
+export async function refreshTimelineProviders(
   { db, catalog, now = () => new Date(), signal, pauseMs = REFRESH_PAUSE_MS, sleep = abortableSleep, warn = console.warn }: DailyDeps & { catalog: Catalog },
 ): Promise<RefreshReport> {
   const wanted = new Map<string, { showId: number; country: string; seasons: Set<number> }>();
   for (const user of listAllUsers(db)) {
-    for (const [showId, seasons] of toWatchSeasons({ db, now: now(), user })) {
+    for (const [showId, seasons] of timelineSeasons({ db, now: now(), user })) {
       const key = `${showId}:${user.country}`;
       const w = wanted.get(key) ?? { showId, country: user.country, seasons: new Set<number>() };
       for (const n of seasons) w.seasons.add(n);
@@ -97,7 +98,7 @@ export async function dailyMaintenance(deps: DailyDeps): Promise<DailyReport> {
     (deps.warn ?? console.warn)(`purge en échec : ${err instanceof Error ? err.message : String(err)}`);
   }
   const refresh = deps.catalog ? await refreshTrackedShows({ ...deps, catalog: deps.catalog }) : null;
-  const providers = deps.catalog && !refresh?.aborted ? await refreshToWatchProviders({ ...deps, catalog: deps.catalog }) : null;
+  const providers = deps.catalog && !refresh?.aborted ? await refreshTimelineProviders({ ...deps, catalog: deps.catalog }) : null;
   return { purgedResets, refresh, providers };
 }
 

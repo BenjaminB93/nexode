@@ -37,7 +37,7 @@ const scheduler = createScheduler();
 scheduler.daily('maintenance', '04:30', async (signal) => {
   const calls = tmdb?.calls() ?? 0;
   const r = await dailyMaintenance({ db, catalog, signal });
-  const providers = r.providers ? `, ${describeRefresh(r.providers, 'séries « À regarder » aux plateformes relevées')}` : '';
+  const providers = r.providers ? `, ${describeRefresh(r.providers, 'séries de la timeline aux plateformes relevées')}` : '';
   const refresh = r.refresh ? `, ${describeRefresh(r.refresh)}${providers}, ${(tmdb?.calls() ?? 0) - calls} appels TMDB` : '';
   console.log(`maintenance : ${describePurge(r.purgedResets)}${refresh}`);
 });

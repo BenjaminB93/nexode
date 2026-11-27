@@ -291,6 +291,19 @@ export function getProviders(db: Db, showId: number, country: string): ProviderR
     WHERE show_id = ? AND country = ? ORDER BY season, priority, provider_id`, showId, country);
 }
 
+// Diffuseurs d'origine TMDB de plusieurs séries.
+export function getShowNetworks(db: Db, showIds: readonly number[]): Map<number, number[]> {
+  const rows = all<{ id: number; networks: string }>(db, 'SELECT id, networks FROM shows WHERE id IN (SELECT value FROM json_each(?))', ids(showIds));
+  return new Map(rows.map((r) => [r.id, JSON.parse(r.networks) as number[]]));
+}
+
+// Plateformes déjà relevées dans ce pays (pour une série quelconque) parmi providerIds : nom et logo actuels.
+// Une plateforme jamais vue dans le pays n'y est pas supposée proposée.
+export function getProvidersSeenIn(db: Db, country: string, providerIds: readonly number[]): ProviderRow[] {
+  return all<ProviderRow>(db, `SELECT 0 AS season, provider_id AS id, max(name) AS name, max(logo_path) AS logoPath FROM providers
+    WHERE country = ? AND provider_id IN (SELECT value FROM json_each(?)) GROUP BY provider_id ORDER BY provider_id`, country, ids(providerIds));
+}
+
 // Idem pour plusieurs séries, en une requête.
 export function getProvidersOfShows(db: Db, showIds: readonly number[], country: string): (ProviderRow & { showId: number })[] {
   return all<ProviderRow & { showId: number }>(db, `SELECT show_id AS showId, season, provider_id AS id, name, logo_path AS logoPath

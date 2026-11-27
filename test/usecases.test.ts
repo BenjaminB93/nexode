@@ -449,3 +449,20 @@ test('timeline : plateforme principale par saison pour le logo des cartes, vide 
   db.prepare("INSERT INTO providers (show_id, season, country, provider_id, name, logo_path, priority) VALUES (?, 0, 'FR', 337, 'Disney Plus', '/d.png', 0)").run(LONGUE.id);
   assert.deepEqual(Object.keys(timeline(ctx).toWatch[0]?.providers ?? {}), ['1', '2']);
 });
+
+test('timeline « À venir » : plateforme de la saison, sinon (saison pas sortie, rien chez JustWatch) plateforme d’origine', async () => {
+  const { db, ctx, catalog } = setup();
+  await setRelation(ctx, LONGUE.id, 'on');
+  await catalog.ensureProviders(LONGUE.id, 'FR');
+  const up = () => timeline(ctx).upcoming.find((u) => u.show.id === LONGUE.id);
+  assert.equal(up()?.episode.season, 2);
+  assert.equal(up()?.provider?.id, 119);
+  // Saison 2 encore vide chez JustWatch, pas de relevé de série : diffuseur Prime Video (1024) → plateforme 119, vue en FR.
+  db.prepare('DELETE FROM providers WHERE show_id = ? AND season = 2').run(LONGUE.id);
+  assert.equal(up()?.provider, null);
+  db.prepare(`UPDATE shows SET networks = '[1024]' WHERE id = ?`).run(LONGUE.id);
+  assert.equal(up()?.provider?.id, 119);
+  // Plateforme d'origine jamais vue dans le pays : pas supposée proposée.
+  db.prepare(`UPDATE shows SET networks = '[2552]' WHERE id = ?`).run(LONGUE.id);   // Apple TV (350), jamais relevée ici
+  assert.equal(up()?.provider, null);
+});

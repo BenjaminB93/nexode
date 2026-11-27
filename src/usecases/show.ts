@@ -1,9 +1,10 @@
 import { localDate } from '../domain/dates.ts';
-import { type ProviderItem, type SeasonProviders, providerGroups, withShowFallback } from '../domain/providers.ts';
+import { type SeasonProviders, providerGroups } from '../domain/providers.ts';
 import { isAired } from '../domain/series.ts';
-import { type ProviderRow, getProviders, getSeasonEpisodes, getSeasons } from '../infra/repos.ts';
+import { getSeasonEpisodes, getSeasons } from '../infra/repos.ts';
 import { type Ctx, NotFoundError, today } from './context.ts';
-import { ensureShowCached, loadShow, showState, statusLabel, yearOf } from './state.ts';
+import { seasonProvidersOf, unairedSeasons } from './providers.ts';
+import { type LoadedShow, ensureShowCached, loadShow, showState, statusLabel, yearOf } from './state.ts';
 
 // Plateformes : en cas d'échec TMDB, on sert ce qui est en cache (éventuellement rien).
 async function ensureProvidersCached(ctx: Ctx, showId: number): Promise<void> {
@@ -14,21 +15,18 @@ async function ensureProvidersCached(ctx: Ctx, showId: number): Promise<void> {
   }
 }
 
-const providerItem = (p: ProviderRow): ProviderItem => ({ id: p.id, name: p.name, logoPath: p.logoPath });
-
-// Fiche série : méta, relation, saisons (vus / sortis / total), plateformes du pays de l'utilisateur.
-// Plateformes par saison, avec repli sur le relevé de la série (saison 0) quand aucune saison n'est renseignée.
-function seasonProviders(rows: readonly ProviderRow[], numbers: readonly number[]): SeasonProviders[] {
-  const of = (season: number) => rows.filter((p) => p.season === season).map(providerItem);
-  return withShowFallback(numbers.map((n) => ({ season: n, items: of(n) })), of(0));
+// Plateformes par saison du pays de l'utilisateur (règles : src/domain/providers.ts).
+function showProviders(ctx: Ctx, s: LoadedShow, numbers: readonly number[]): SeasonProviders[] {
+  const unaired = unairedSeasons(numbers, s.episodes, today(ctx));
+  return seasonProvidersOf(ctx.db, ctx.user.country, [{ id: s.show.id, seasons: numbers, unaired }]).get(s.show.id) ?? [];
 }
 
+// Fiche série : méta, relation, saisons (vus / sortis / total), plateformes du pays de l'utilisateur.
 export async function showDetail(ctx: Ctx, showId: number) {
   await ensureShowCached(ctx, showId);
   await ensureProvidersCached(ctx, showId);
   const s = loadShow(ctx, showId);
   const seasons = getSeasons(ctx.db, showId);
-  const providers = getProviders(ctx.db, showId, ctx.user.country);
   const day = today(ctx);
   return {
     ...showState(ctx, s),
@@ -53,7 +51,7 @@ export async function showDetail(ctx: Ctx, showId: number) {
     }),
     providers: {
       country: ctx.user.country,
-      groups: providerGroups(seasonProviders(providers, seasons.map((se) => se.number))),
+      groups: providerGroups(showProviders(ctx, s, seasons.map((se) => se.number))),
     },
   };
 }
@@ -89,8 +87,7 @@ export async function seasonDetail(ctx: Ctx, showId: number, number: number) {
       aired: eps.filter((e) => isAired(e, day)).length,
       seen: eps.filter((e) => watched.has(e.id)).length,
     },
-    providers: seasonProviders(getProviders(ctx.db, showId, ctx.user.country), getSeasons(ctx.db, showId).map((se) => se.number))
-      .find((s) => s.season === number)?.items ?? [],
+    providers: showProviders(ctx, s, getSeasons(ctx.db, showId).map((x) => x.number)).find((x) => x.season === number)?.items ?? [],
     episodes: eps.map((e) => {
       const at = watched.get(e.id) ?? null;
       return {

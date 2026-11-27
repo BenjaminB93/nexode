@@ -98,13 +98,28 @@ test('providerGroups : saisons consécutives identiques fusionnées, libellés s
   assert.deepEqual(providerGroups([{ season: 1, items: [] }]), []);
 });
 
-test('plateformes : repli sur la série quand aucune saison n\'est renseignée (Disney+ en France), pas sinon', async () => {
-  const { withShowFallback, providerGroups } = await import('../src/domain/providers.ts');
+test('plateformes : repli sur la série quand aucune saison n’est renseignée (Disney+ en France) ; saison sortie et vide : vide', async () => {
+  const { resolveSeasonProviders, providerGroups } = await import('../src/domain/providers.ts');
   const disney = [{ id: 337, name: 'Disney Plus', logoPath: null }];
   const empty = [{ season: 1, items: [] }, { season: 2, items: [] }];
-  assert.deepEqual(providerGroups(withShowFallback(empty, disney)), [{ from: 1, to: 2, label: null, items: disney }]);
+  const none = new Set<number>();
+  assert.deepEqual(providerGroups(resolveSeasonProviders(empty, disney, none, [])), [{ from: 1, to: 2, label: null, items: disney }]);
   const apple = [{ id: 350, name: 'Apple TV', logoPath: null }];
   const partial = [{ season: 1, items: apple }, { season: 2, items: [] }];
-  assert.deepEqual(withShowFallback(partial, disney), partial, 'saison 2 pas encore sortie : reste vide');
-  assert.deepEqual(withShowFallback(empty, []), empty);
+  assert.deepEqual(resolveSeasonProviders(partial, disney, none, []), partial, 'saison 2 sortie, pas en abonnement : vide');
+  assert.deepEqual(resolveSeasonProviders(empty, [], none, []), empty);
+});
+
+test('plateformes : saison pas encore sortie → plateformes de la série, sinon plateforme d’origine', async () => {
+  const { resolveSeasonProviders, originProviderIds } = await import('../src/domain/providers.ts');
+  const netflix = [{ id: 8, name: 'Netflix', logoPath: null }];
+  const max = [{ id: 1899, name: 'HBO Max', logoPath: null }];
+  // Le Problème à 3 corps : S1 sur Netflix, S2 à venir.
+  assert.deepEqual(resolveSeasonProviders([{ season: 1, items: netflix }, { season: 2, items: [] }], netflix, new Set([2]), []),
+    [{ season: 1, items: netflix }, { season: 2, items: netflix }]);
+  // Harry Potter : rien chez JustWatch, diffuseur HBO Max.
+  assert.deepEqual(resolveSeasonProviders([{ season: 1, items: [] }], [], new Set([1]), max), [{ season: 1, items: max }]);
+  // Saison sortie : le diffuseur d'origine ne sert jamais.
+  assert.deepEqual(resolveSeasonProviders([{ season: 1, items: [] }], [], new Set(), max), [{ season: 1, items: [] }]);
+  assert.deepEqual(originProviderIds([49, 8304, 213, 3186]), [1899, 8], 'HBO (chaîne) ignoré, HBO Max une fois');
 });

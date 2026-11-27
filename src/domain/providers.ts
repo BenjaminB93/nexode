@@ -1,20 +1,46 @@
-// « Où regarder » sur la fiche série : saisons consécutives aux plateformes identiques regroupées.
+// « Où regarder » : plateformes d'abonnement par saison (données JustWatch via TMDB), regroupées pour la fiche série.
 
 export type ProviderItem = { id: number; name: string; logoPath: string | null };
 export type SeasonProviders = { season: number; items: readonly ProviderItem[] };   // items triés par priorité
 export type ProviderGroup = { from: number; to: number; label: string | null; items: ProviderItem[] };
 
-// Aucune saison renseignée mais la série l'est (Disney+ en France) : chaque saison reçoit les plateformes de la série.
-// Si une saison au moins est renseignée, les saisons vides le restent (souvent une saison pas encore sortie).
-export function withShowFallback(seasons: readonly SeasonProviders[], show: readonly ProviderItem[]): SeasonProviders[] {
-  if (!show.length || seasons.some((s) => s.items.length)) return [...seasons];
-  return seasons.map((s) => ({ season: s.season, items: show }));
+// Diffuseur d'origine TMDB (networks) → plateforme JustWatch, pour les seules plateformes qui diffusent leurs productions
+// partout où elles sont proposées. Les chaînes (HBO, AMC, BBC…) n'y sont pas : leurs séries changent de main selon le pays.
+export const NETWORK_PROVIDER: Readonly<Record<number, number>> = {
+  213: 8,       // Netflix
+  2739: 337,    // Disney+
+  2552: 350,    // Apple TV
+  1024: 119,    // Prime Video
+  3186: 1899,   // HBO Max
+  8304: 1899,   // HBO Max
+};
+
+export function originProviderIds(networkIds: readonly number[]): number[] {
+  return [...new Set(networkIds.map((n) => NETWORK_PROVIDER[n]).filter((p): p is number => p !== undefined))];
 }
 
-// Plateforme principale (la première par priorité JustWatch) de chaque saison qui en a une, repli sur la série compris.
-export function mainProviderBySeason(seasons: readonly SeasonProviders[], show: readonly ProviderItem[]): Record<number, ProviderItem> {
+// Plateformes de chaque saison :
+// - saison renseignée : ses plateformes ;
+// - aucune saison renseignée mais la série l'est (Disney+ en France) : celles de la série ;
+// - saison sortie et vide alors qu'une autre est renseignée : vide (pas en abonnement) ;
+// - saison pas encore sortie (JustWatch ne liste que ce qu'on peut regarder aujourd'hui) : celles de la série, sinon la
+//   plateforme d'origine (origin, déjà filtrée sur le pays).
+export function resolveSeasonProviders(
+  seasons: readonly SeasonProviders[], show: readonly ProviderItem[], unaired: ReadonlySet<number>, origin: readonly ProviderItem[],
+): SeasonProviders[] {
+  const anySeason = seasons.some((s) => s.items.length);
+  return seasons.map((s) => {
+    if (s.items.length) return s;
+    if (!anySeason && show.length) return { season: s.season, items: show };
+    if (unaired.has(s.season)) return { season: s.season, items: show.length ? show : origin };
+    return s;
+  });
+}
+
+// Plateforme principale (la première par priorité) de chaque saison qui en a une.
+export function mainProviderBySeason(seasons: readonly SeasonProviders[]): Record<number, ProviderItem> {
   const out: Record<number, ProviderItem> = {};
-  for (const s of withShowFallback(seasons, show)) if (s.items[0]) out[s.season] = s.items[0];
+  for (const s of seasons) if (s.items[0]) out[s.season] = s.items[0];
   return out;
 }
 

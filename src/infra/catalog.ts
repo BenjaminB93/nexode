@@ -53,6 +53,7 @@ type TmdbShow = {
   poster_path?: string | null;
   external_ids?: { tvdb_id?: number | null };
   seasons?: { season_number: number }[];
+  networks?: { id: number }[];
 };
 
 type TmdbProvider = { provider_id: number; provider_name: string; logo_path?: string | null; display_priority?: number };
@@ -177,12 +178,12 @@ export function createCatalog({ db, tmdb, now = () => new Date(), warn = console
 
     transaction(db, () => {
       db.prepare(`
-        INSERT INTO shows (id, name, original_name, original_language, overview, first_air_date, status, poster_path, tvdb_id, refreshed_at)
-        VALUES (:id, :name, :original_name, :original_language, :overview, :first_air_date, :status, :poster_path, :tvdb_id, :refreshed_at)
+        INSERT INTO shows (id, name, original_name, original_language, overview, first_air_date, status, poster_path, tvdb_id, networks, refreshed_at)
+        VALUES (:id, :name, :original_name, :original_language, :overview, :first_air_date, :status, :poster_path, :tvdb_id, :networks, :refreshed_at)
         ON CONFLICT (id) DO UPDATE SET
           name = excluded.name, original_name = excluded.original_name, original_language = excluded.original_language,
           overview = excluded.overview, first_air_date = excluded.first_air_date, status = excluded.status,
-          poster_path = excluded.poster_path, tvdb_id = excluded.tvdb_id, refreshed_at = excluded.refreshed_at
+          poster_path = excluded.poster_path, tvdb_id = excluded.tvdb_id, networks = excluded.networks, refreshed_at = excluded.refreshed_at
       `).run({
         id: showId,
         name: text(show.name) || text(show.original_name),
@@ -193,6 +194,7 @@ export function createCatalog({ db, tmdb, now = () => new Date(), warn = console
         status: mapStatus(show.status),
         poster_path: orNull(show.poster_path),
         tvdb_id: show.external_ids?.tvdb_id ?? null,
+        networks: JSON.stringify((show.networks ?? []).map((n) => n.id)),
         refreshed_at: now().toISOString(),
       });
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Db } from '../src/db/index.ts';
 import type { Catalog } from '../src/ports.ts';
-import { dailyMaintenance, describePurge, purgeExpired, refreshToWatchProviders, refreshTrackedShows } from '../src/usecases/refresh.ts';
+import { dailyMaintenance, describePurge, purgeExpired, refreshTimelineProviders, refreshTrackedShows } from '../src/usecases/refresh.ts';
 import { addUser } from './helpers/auth.ts';
 import { seedShow, testDb } from './helpers/fake-catalog.ts';
 
@@ -154,9 +154,9 @@ test('maintenance : une purge en échec (base verrouillée) n’empêche pas le 
   assert.equal(describePurge(r.purgedResets), 'purge en échec');
 });
 
-test('plateformes de nuit : séries « À regarder » de chaque compte, saisons montrées par les cartes, une fois par (série, pays)', async () => {
+test('plateformes de nuit : séries de la timeline de chaque compte, saisons montrées par les cartes (À regarder, À venir), une fois par (série, pays)', async () => {
   const db = testDb();
-  // Saison 1 vue en entier, saison 2 sortie : les cartes montrent S2E1, puis S2E2 (file du client).
+  // Saison 1 vue en entier, saison 2 sortie : « À regarder » montre S2E1, puis S2E2 ; S3 est dans « À venir ».
   seedShow(db, { id: 50, name: 'Longue', seasons: [['2025-01-01', '2025-01-08'], ['2026-11-01', '2026-11-08'], ['2027-01-01']] });
   seedShow(db, { id: 60, name: 'De côté', seasons: [['2026-11-01']] });
   const a = addUser(db, 'alice');
@@ -168,7 +168,7 @@ test('plateformes de nuit : séries « À regarder » de chaque compte, saisons 
   follow.run(a, 60, 'shelved');
   for (const ep of [50101, 50102]) for (const u of [a, b, c]) db.prepare("INSERT INTO watched (user_id, episode_id, watched_at) VALUES (?, ?, '2026-11-10T00:00:00.000Z')").run(u, ep);
   const { catalog, providers } = recordingCatalog();
-  const r = await refreshToWatchProviders({ db, catalog, now: () => NOW, sleep: async () => {} });
-  assert.deepEqual(providers, ['50 FR [2]', '50 BE [2]']);
+  const r = await refreshTimelineProviders({ db, catalog, now: () => NOW, sleep: async () => {} });
+  assert.deepEqual(providers, ['50 FR [2,3]', '50 BE [2,3]']);   // S3 : carte « À venir »
   assert.deepEqual(r, { total: 2, refreshed: 2, failed: 0, aborted: false });
 });

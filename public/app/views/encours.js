@@ -65,7 +65,10 @@ export function viewEncours(app, st) {
         <span class="show-name ell">${u.show.name}</span>
         <span class="ell" style="font-size: 14px; font-weight: 600"><span style="color: var(--accent)">${code(ep.season, ep.number)}</span> <span style="color: ${ep.title ? 'var(--fg)' : 'var(--muted)'}">${epTitle(ep)}</span></span>
       </span>
-      ${u.more ? html`<span class="badge" style="background: var(--accent-bg); color: var(--accent)">+${u.more}</span>` : null}`;
+      <span style="flex: none; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end">
+        ${u.more ? html`<span class="badge" style="background: var(--accent-bg); color: var(--accent)">+${u.more}</span>` : html`<span></span>`}
+        ${providerLogo(u.provider)}
+      </span>`;
     const style = 'height: 72px; box-sizing: border-box; border-radius: 14px; border: 1px solid var(--cardline); background: transparent; display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 8px; text-align: left; color: inherit; font: inherit';
     return interactive
       ? html`<button type="button" key=${ep.id} onClick=${app.tap(() => app.openEp(u.show, ep))} style="${style}; cursor: pointer">${inner}</button>`
