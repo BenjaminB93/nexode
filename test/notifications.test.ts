@@ -46,6 +46,14 @@ test('notificationFor : « Reprise » au premier épisode d\'une saison ≥ 2, j
   assert.equal(notificationFor(show, [{ id: 1, season: 1, number: 1, title: null }]).body, 'Nouvel épisode : S1E1');
 });
 
+test('notificationFor : « Fin de saison » si un des épisodes du jour est la fin (TMDB), cumulable avec « Reprise »', () => {
+  const show = { id: 7, name: 'Les Anneaux de pouvoir' };
+  assert.equal(notificationFor(show, [{ id: 7, season: 3, number: 7, title: null }, { id: 8, season: 3, number: 8, title: null, finale: true }]).body,
+    'Fin de saison, 2 nouveaux épisodes : S3E7 à S3E8');
+  assert.equal(notificationFor(show, [{ id: 8, season: 3, number: 8, title: 'Fin', finale: true }]).body, 'Fin de saison : S3E8 · Fin');
+  assert.equal(notificationFor(show, [{ id: 1, season: 4, number: 1, title: null, finale: true }]).body, 'Reprise et fin de saison : S4E1');
+});
+
 test('weekRange / isWeekDue : les 7 jours suivants ; le jour choisi, heure passée', () => {
   assert.deepEqual(weekRange('2026-11-22'), { from: '2026-11-23', to: '2026-11-29' });
   assert.deepEqual(weekRange('2026-12-27'), { from: '2026-12-28', to: '2027-01-03' });
@@ -246,6 +254,13 @@ test('sans appareil abonné (ou sans clés VAPID) : historique tenu, rien envoy�
   const late = new FakePush();
   await sendDueNotifications({ db: b.db, push: late, now: () => new Date('2026-11-14T08:00:00.000Z') });
   assert.equal(late.sent.length, 0);
+});
+
+test('sortie du jour : « Fin de saison » lu dans le catalogue (episodes.finale)', async () => {
+  const { db, ben, run } = scene();
+  db.prepare('UPDATE episodes SET finale = 1 WHERE id = ?').run(epId(2, 1, 2));
+  await run('2026-11-13T08:00:00.000Z');
+  assert.deepEqual(history(db, ben).find((h) => h.title === 'Andor')?.body, 'Fin de saison : S1E2 · Épisode 1x2');
 });
 
 test('sorties coupées dans les réglages : rien enregistré', async () => {

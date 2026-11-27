@@ -2,7 +2,8 @@
 // dans le fuseau de l'utilisateur. Chacune est enregistrée dans l'historique du compte, puis envoyée aux appareils abonnés.
 import { addDays, weekdayOf } from './dates.ts';
 
-export type NotifEpisode = { id: number; season: number; number: number; title: string | null };
+// finale : fin de saison selon TMDB (absent = non).
+export type NotifEpisode = { id: number; season: number; number: number; title: string | null; finale?: boolean };
 
 // Ouvert au toucher : la fiche de l'épisode (le premier du jour pour la série).
 export type NotifTarget = { show: number; name: string; season: number; number: number; ep: number };
@@ -38,10 +39,12 @@ export function notificationFor(show: { id: number; name: string }, episodes: re
   if (!episodes.length) throw new RangeError(`aucun épisode pour la série ${show.id}`);
   const list = [...episodes].sort((a, b) => a.season - b.season || a.number - b.number);
   const first = list[0]!;
-  const premiere = isPremiere(first);
+  // « Reprise », « Fin de saison », ou les deux (saison d'un seul épisode).
+  const marks = [isPremiere(first) ? 'reprise' : '', list.some((e) => e.finale) ? 'fin de saison' : ''].filter(Boolean).join(' et ');
+  const mark = marks && marks.charAt(0).toUpperCase() + marks.slice(1);
   const body = list.length === 1
-    ? `${premiere ? 'Reprise' : 'Nouvel épisode'} : ${code(first)}${first.title ? ` · ${first.title}` : ''}`
-    : `${premiere ? 'Reprise, ' : ''}${list.length} nouveaux épisodes : ${code(first)} à ${code(list.at(-1)!)}`;
+    ? `${mark || 'Nouvel épisode'} : ${code(first)}${first.title ? ` · ${first.title}` : ''}`
+    : `${mark ? `${mark}, ` : ''}${list.length} nouveaux épisodes : ${code(first)} à ${code(list.at(-1)!)}`;
   return {
     title: show.name,
     body,

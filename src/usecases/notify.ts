@@ -53,7 +53,7 @@ function recordDue(db: Db, user: NotifUserRow, start: Date, day: string): number
     for (const [showId, episodes] of byShow) {
       const s = loaded.get(showId);
       if (!s || s.relation !== 'on') continue;
-      record('episodes', showId, notificationFor({ id: showId, name: s.show.name }, episodes as NotifEpisode[]));
+      record('episodes', showId, notificationFor({ id: showId, name: s.show.name }, episodes.map((e): NotifEpisode => ({ ...e, finale: e.finale === 1 }))));
       n++;
     }
   }

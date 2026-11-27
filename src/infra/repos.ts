@@ -438,11 +438,11 @@ export function listNotifUsers(db: Db): NotifUserRow[] {
     u.week_on AS weekOn, u.week_day AS weekDay, u.week_hour AS weekHour FROM users u ORDER BY u.id`);
 }
 
-export type NotifEpisodeRow = { id: number; showId: number; season: number; number: number; title: string | null };
+export type NotifEpisodeRow = { id: number; showId: number; season: number; number: number; title: string | null; finale: number };
 
 // Épisodes sortis ce jour-là des séries de user_shows, non vus par l'utilisateur, hors séries déjà notifiées ce jour.
 export function getNotifiableEpisodes(db: Db, userId: number, day: string): NotifEpisodeRow[] {
-  return all<NotifEpisodeRow>(db, `SELECT e.id, e.show_id AS showId, e.season, e.number, e.title
+  return all<NotifEpisodeRow>(db, `SELECT e.id, e.show_id AS showId, e.season, e.number, e.title, e.finale
     FROM user_shows us JOIN episodes e ON e.show_id = us.show_id
     WHERE us.user_id = ? AND e.air_date = ? AND e.removed_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM watched w WHERE w.user_id = us.user_id AND w.episode_id = e.id)
