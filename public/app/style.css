@@ -67,7 +67,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .swbtn { position: absolute; inset: 0; width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 12px; text-align: left; color: inherit; font: inherit; cursor: pointer; touch-action: pan-y; }
 .card { border-radius: 16px; background: var(--card); border: 1px solid var(--cardline); }
 .show-name { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.badge { flex: none; min-width: 32px; height: 26px; padding: 0 8px; box-sizing: border-box; border-radius: 13px; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.badge { flex: none; min-width: 26px; height: 26px; padding: 0 6px; box-sizing: border-box; border-radius: 8px; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .vo { padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line-strong); font-size: 10px; font-weight: 600; }
 .iconbtn { flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--fg); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .crumb { flex: 0 1 auto; min-width: 0; height: 44px; border: 0; background: transparent; color: var(--accent); font: 600 15px var(--text); cursor: pointer; padding: 0 4px; }

@@ -17,8 +17,8 @@ function bell(app, st) {
 /** Logo de la plateforme principale de la saison (bas droite de la carte) ; rien si inconnue. @param {any} pv */
 function providerLogo(pv) {
   const src = pv ? logoUrl(pv.logoPath) : null;
-  return src ? html`<img src=${src} alt=${pv.name} title=${pv.name} width="24" height="24" loading="lazy" decoding="async"
-    style="display: block; border-radius: 6px" onError=${(/** @type {Event} */ ev) => { /** @type {HTMLElement} */ (ev.currentTarget).style.visibility = 'hidden'; }} />` : html`<span></span>`;
+  return src ? html`<img src=${src} alt=${pv.name} title=${pv.name} width="26" height="26" loading="lazy" decoding="async"
+    style="display: block; border-radius: 8px; outline: 1px solid var(--line2); outline-offset: -1px" onError=${(/** @type {Event} */ ev) => { /** @type {HTMLElement} */ (ev.currentTarget).style.visibility = 'hidden'; }} />` : html`<span></span>`;
 }
 
 /** @param {import('../app.js').App} app @param {any} st */
