@@ -435,3 +435,17 @@ test('décoché récent : la saison recochée revient entière ; « Annuler » c
   db.prepare('DELETE FROM unwatched_recent').run();
   assert.deepEqual(markWatched(at(db, catalog, '2026-11-13T12:11:00.000Z'), [{ episodeId: epId(1001, 1, 1) }]).restored, []);
 });
+
+test('timeline : plateforme principale par saison pour le logo des cartes, vide tant que rien n\'est relevé', async () => {
+  const { db, ctx, catalog } = setup();
+  await setRelation(ctx, LONGUE.id, 'on');
+  assert.deepEqual(timeline(ctx).toWatch[0]?.providers, {});
+  await catalog.ensureProviders(LONGUE.id, 'FR');
+  const pv = timeline(ctx).toWatch[0]?.providers;
+  assert.deepEqual(Object.fromEntries(Object.entries(pv ?? {}).map(([s, p]) => [s, p.id])), { 1: 8, 2: 119 });
+  // Relevé de la série seulement (Disney+ en France) : repli pour chaque saison.
+  db.prepare("DELETE FROM providers WHERE show_id = ?").run(LONGUE.id);
+  db.prepare("INSERT INTO provider_fetches (show_id, season, country, fetched_at) VALUES (?, 0, 'FR', ?)").run(LONGUE.id, NOW);
+  db.prepare("INSERT INTO providers (show_id, season, country, provider_id, name, logo_path, priority) VALUES (?, 0, 'FR', 337, 'Disney Plus', '/d.png', 0)").run(LONGUE.id);
+  assert.deepEqual(Object.keys(timeline(ctx).toWatch[0]?.providers ?? {}), ['1', '2']);
+});

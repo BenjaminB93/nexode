@@ -11,6 +11,13 @@ export function withShowFallback(seasons: readonly SeasonProviders[], show: read
   return seasons.map((s) => ({ season: s.season, items: show }));
 }
 
+// Plateforme principale (la première par priorité JustWatch) de chaque saison qui en a une, repli sur la série compris.
+export function mainProviderBySeason(seasons: readonly SeasonProviders[], show: readonly ProviderItem[]): Record<number, ProviderItem> {
+  const out: Record<number, ProviderItem> = {};
+  for (const s of withShowFallback(seasons, show)) if (s.items[0]) out[s.season] = s.items[0];
+  return out;
+}
+
 // Libellé (« Saison 1 », « Saisons 2–3 ») seulement s'il y a plusieurs groupes. Une saison sans plateforme coupe le groupe.
 export function providerGroups(seasons: readonly SeasonProviders[]): ProviderGroup[] {
   const groups: { sig: string; from: number; to: number; items: ProviderItem[] }[] = [];

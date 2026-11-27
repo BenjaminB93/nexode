@@ -18,4 +18,5 @@ db.close();
 
 console.log(describePurge(report.purgedResets));
 if (report.refresh) console.log(`${describeRefresh(report.refresh)}, ${tmdb?.calls() ?? 0} appels HTTP TMDB`);
+if (report.providers) console.log(describeRefresh(report.providers, 'séries « À regarder » aux plateformes relevées'));
 process.exitCode = report.purgedResets === null || !report.refresh || report.refresh.failed ? 1 : 0;

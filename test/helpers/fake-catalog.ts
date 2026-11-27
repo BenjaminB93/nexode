@@ -63,8 +63,8 @@ export class FakeCatalog implements Catalog {
     await this.ensureShow(showId);
   }
 
-  async ensureProviders(showId: number, country: string): Promise<void> {
-    this.calls.push(`ensureProviders ${showId} ${country}`);
+  async ensureProviders(showId: number, country: string, seasons?: readonly number[]): Promise<void> {
+    this.calls.push(`ensureProviders ${showId} ${country}${seasons ? ` [${seasons.join(',')}]` : ''}`);
     if (this.offline) throw new Error('réseau coupé');
     const perSeason = this.fixtures.get(showId)?.providers?.[country];
     if (!perSeason) return;

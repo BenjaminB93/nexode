@@ -337,7 +337,7 @@ export function timelineFrom(prev, data, refreeze) {
   /** @type {Record<number, any>} */
   const entries = refreeze || !prev ? {} : { ...prev.entries };
   for (const x of data.toWatch) {
-    entries[x.show.id] = { show: x.show, next: x.next, upNext: x.upNext || [], remaining: x.remaining, status: 'encours', relation: 'on' };
+    entries[x.show.id] = { show: x.show, next: x.next, upNext: x.upNext || [], remaining: x.remaining, providers: x.providers || {}, status: 'encours', relation: 'on' };
   }
   const order = refreeze || !prev ? data.toWatch.map((/** @type {any} */ x) => x.show.id) : prev.order;
   return { entries, order, upcoming: data.upcoming };
@@ -351,7 +351,7 @@ export function mergeUpNext(tl, data) {
   const entries = { ...tl.entries };
   for (const x of data.toWatch) {
     const e = entries[x.show.id];
-    if (e && e.next && x.next && e.next.id === x.next.id && x.upNext) entries[x.show.id] = { ...e, upNext: x.upNext, remaining: x.remaining };
+    if (e && e.next && x.next && e.next.id === x.next.id && x.upNext) entries[x.show.id] = { ...e, upNext: x.upNext, remaining: x.remaining, providers: x.providers || e.providers };
   }
   return { ...tl, entries, upcoming: data.upcoming };
 }

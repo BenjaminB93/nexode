@@ -283,12 +283,14 @@ export function createCatalog({ db, tmdb, now = () => new Date(), warn = console
   }
 
   // Plateformes : un échec laisse la saison telle qu'en base (liste périmée, ou aucun relevé).
-  async function ensureProviders(showId: number, country: string): Promise<void> {
+  async function ensureProviders(showId: number, country: string, only?: readonly number[]): Promise<void> {
     await ensureShow(showId);
     const cc = country.toUpperCase();
     // Saison 0 = relevé au niveau de la série (TMDB /tv/{id}/watch/providers) : certaines plateformes (Disney+ en France)
     // n'y figurent qu'à ce niveau, sans détail par saison.
-    const seasons = [{ number: SHOW_LEVEL }, ...(db.prepare('SELECT number FROM seasons WHERE show_id = ? ORDER BY number').all(showId) as { number: number }[])];
+    const known = (db.prepare('SELECT number FROM seasons WHERE show_id = ? ORDER BY number').all(showId) as { number: number }[])
+      .filter((s) => !only || only.includes(s.number));
+    const seasons = [{ number: SHOW_LEVEL }, ...known];
     const fetchedAt = db.prepare('SELECT fetched_at FROM provider_fetches WHERE show_id = ? AND season = ? AND country = ?');
 
     const fetched: { season: number; list: ReturnType<typeof pickProviders> }[] = [];

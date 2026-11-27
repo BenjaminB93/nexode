@@ -1,17 +1,19 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Db } from '../db/index.ts';
-import { deleteExpiredSessions, deleteStaleResetTokens, listTrackedShowIds } from '../infra/repos.ts';
+import { deleteExpiredSessions, deleteStaleResetTokens, listAllUsers, listTrackedShowIds } from '../infra/repos.ts';
 import type { Catalog } from '../ports.ts';
+import { toWatchSeasons } from './lists.ts';
 
-// Maintenance quotidienne : purge des sessions et liens périmés, puis rafraîchissement TMDB des séries suivies ou de côté.
+// Maintenance quotidienne : purge des sessions et liens périmés, rafraîchissement TMDB des séries suivies ou de côté,
+// puis plateformes des cartes « À regarder » (logo de la timeline).
 
 const DAY_MS = 86_400_000;
 export const RESET_KEEP_MS = 30 * DAY_MS;   // un lien de réinitialisation expiré ou utilisé reste 30 jours
 export const REFRESH_PAUSE_MS = 250;        // entre deux séries, pour rester sobre envers TMDB
 
 export type RefreshReport = { total: number; refreshed: number; failed: number; aborted: boolean };
-// purgedResets : null si la purge a échoué ; refresh : null sans catalogue.
-export type DailyReport = { purgedResets: number | null; refresh: RefreshReport | null };
+// purgedResets : null si la purge a échoué ; refresh, providers : null sans catalogue.
+export type DailyReport = { purgedResets: number | null; refresh: RefreshReport | null; providers: RefreshReport | null };
 
 export type DailyDeps = {
   db: Db;
@@ -54,6 +56,38 @@ export async function refreshTrackedShows(
   return report;
 }
 
+// Plateformes des séries de « À regarder » de chaque compte, dans son pays : seulement les saisons que les cartes montrent
+// (plus le relevé de la série), pour rester à environ 2 appels TMDB par série. Un relevé de moins de 24 h n'est pas refait.
+export async function refreshToWatchProviders(
+  { db, catalog, now = () => new Date(), signal, pauseMs = REFRESH_PAUSE_MS, sleep = abortableSleep, warn = console.warn }: DailyDeps & { catalog: Catalog },
+): Promise<RefreshReport> {
+  const wanted = new Map<string, { showId: number; country: string; seasons: Set<number> }>();
+  for (const user of listAllUsers(db)) {
+    for (const [showId, seasons] of toWatchSeasons({ db, now: now(), user })) {
+      const key = `${showId}:${user.country}`;
+      const w = wanted.get(key) ?? { showId, country: user.country, seasons: new Set<number>() };
+      for (const n of seasons) w.seasons.add(n);
+      wanted.set(key, w);
+    }
+  }
+  const report: RefreshReport = { total: wanted.size, refreshed: 0, failed: 0, aborted: false };
+  for (const [i, w] of [...wanted.values()].entries()) {
+    if (i > 0) await sleep(pauseMs, signal);
+    if (signal?.aborted) {
+      report.aborted = true;
+      break;
+    }
+    try {
+      await catalog.ensureProviders(w.showId, w.country, [...w.seasons].sort((a, b) => a - b));
+      report.refreshed++;
+    } catch (err) {
+      report.failed++;
+      warn(`plateformes de la série ${w.showId} (${w.country}) en échec : ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return report;
+}
+
 // Purge et rafraîchissement sont indépendants : l'échec de l'une (ex. base verrouillée) n'empêche pas l'autre.
 export async function dailyMaintenance(deps: DailyDeps): Promise<DailyReport> {
   let purgedResets: number | null = null;
@@ -63,13 +97,14 @@ export async function dailyMaintenance(deps: DailyDeps): Promise<DailyReport> {
     (deps.warn ?? console.warn)(`purge en échec : ${err instanceof Error ? err.message : String(err)}`);
   }
   const refresh = deps.catalog ? await refreshTrackedShows({ ...deps, catalog: deps.catalog }) : null;
-  return { purgedResets, refresh };
+  const providers = deps.catalog && !refresh?.aborted ? await refreshToWatchProviders({ ...deps, catalog: deps.catalog }) : null;
+  return { purgedResets, refresh, providers };
 }
 
 export function describePurge(purgedResets: number | null): string {
   return purgedResets === null ? 'purge en échec' : `${purgedResets} liens de réinitialisation purgés, sessions expirées purgées`;
 }
 
-export function describeRefresh(r: RefreshReport): string {
-  return `${r.refreshed}/${r.total} séries rafraîchies, ${r.failed} en échec${r.aborted ? ', interrompu' : ''}`;
+export function describeRefresh(r: RefreshReport, what = 'séries rafraîchies'): string {
+  return `${r.refreshed}/${r.total} ${what}, ${r.failed} en échec${r.aborted ? ', interrompu' : ''}`;
 }

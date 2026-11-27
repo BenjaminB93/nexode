@@ -14,8 +14,9 @@ export interface Catalog {
   ensureShow(showId: number): Promise<void>;
   // Force la mise à jour depuis TMDB (rafraîchissement quotidien), sans jamais supprimer un épisode vu par quelqu'un.
   refreshShow(showId: number): Promise<void>;
-  // Plateformes de chaque saison pour un pays ; relevé au plus une fois par 24 h.
-  ensureProviders(showId: number, country: string): Promise<void>;
+  // Plateformes de chaque saison pour un pays (seasons : seulement celles-ci, plus le relevé de la série) ;
+  // relevé au plus une fois par 24 h.
+  ensureProviders(showId: number, country: string, seasons?: readonly number[]): Promise<void>;
   // Pays couverts par JustWatch (codes ISO, triés) ; relevés au plus une fois par 24 h.
   regions(): Promise<string[]>;
   // Recherche TMDB en direct (pas de cache), en français ; year = année de première diffusion.

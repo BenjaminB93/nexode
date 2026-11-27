@@ -226,6 +226,13 @@ test('plateformes : abonnement seulement, variantes exclues, cache 24 h', async 
   assert.equal(t.tmdb.calls(), before);
 });
 
+test('plateformes : saisons demandées seulement (plus le relevé de la série)', async () => {
+  const t = setup();
+  await t.catalog.ensureProviders(TLOU, 'FR', [2]);
+  assert.deepEqual(t.all("SELECT season FROM provider_fetches WHERE country = 'FR' ORDER BY season").map((r) => r.season), [0, 2]);
+  assert.ok(!t.requests.some((r) => r.key === '/tv/100088/season/1/watch/providers'));
+});
+
 test('plateformes : liste vide enregistrée, remplacement complet après 24 h', async () => {
   const t = setup();
   await t.catalog.ensureProviders(TLOU, 'DE');

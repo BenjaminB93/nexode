@@ -712,3 +712,12 @@ test('Statistiques : un changement de filtre relit avec les nouveaux paramètres
   await wait(5);
   assert.deepEqual([app.state.stats, app.state.statsRange, app.state.statsUnfollowed], [{ range: '2024', unfollowed: false }, '2024', false]);
 });
+
+test('timeline : plateformes par saison gardées par le store, complétées à la fusion de la file', () => {
+  const pv = { id: 8, name: 'Netflix', logoPath: '/n.png' };
+  const next = { id: 11, season: 2, number: 1 };
+  const tl = S.timelineFrom(null, { toWatch: [{ show: { id: 1 }, next, upNext: [], remaining: 2 }], upcoming: [] }, true);
+  assert.deepEqual(tl.entries[1].providers, {});
+  const merged = S.mergeUpNext(tl, { toWatch: [{ show: { id: 1 }, next, upNext: [{ id: 12, season: 2, number: 2 }], remaining: 2, providers: { 2: pv } }], upcoming: [] });
+  assert.deepEqual(merged.entries[1].providers, { 2: pv });
+});

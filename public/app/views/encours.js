@@ -3,7 +3,7 @@
 // derrière un ressort (pas dans la page tant qu'il est fermé).
 import { html } from '../../vendor/htm-preact-3.1.1.js';
 import { I } from '../icons.js';
-import { cap, code, dayLabel, epTitle, fDay, fShort, inDays } from '../format.js';
+import { cap, code, dayLabel, epTitle, fDay, fShort, inDays, logoUrl } from '../format.js';
 import { header, loadError, phLine, poster, swipeShell } from '../components.js';
 
 /** Cloche : page Notifications ; point ambre s'il y a des non lues. @param {import('../app.js').App} app @param {any} st */
@@ -12,6 +12,13 @@ function bell(app, st) {
   return html`<button type="button" class="iconbtn" style="position: relative; color: var(--muted)" onClick=${() => app.openNotifs()}
     aria-label=${n ? 'Notifications, ' + n + (n > 1 ? ' non lues' : ' non lue') : 'Notifications'}>${I.bell()}
     <span aria-hidden="true" style="position: absolute; top: 10px; right: 10px; width: 9px; height: 9px; border-radius: 5px; background: var(--accent-solid); box-shadow: 0 0 0 2px var(--bg); visibility: ${n ? 'visible' : 'hidden'}"></span></button>`;
+}
+
+/** Logo de la plateforme principale de la saison (bas droite de la carte) ; rien si inconnue. @param {any} pv */
+function providerLogo(pv) {
+  const src = pv ? logoUrl(pv.logoPath) : null;
+  return src ? html`<img src=${src} alt=${pv.name} title=${pv.name} width="24" height="24" loading="lazy" decoding="async"
+    style="display: block; border-radius: 6px" onError=${(/** @type {Event} */ ev) => { /** @type {HTMLElement} */ (ev.currentTarget).style.visibility = 'hidden'; }} />` : html`<span></span>`;
 }
 
 /** @param {import('../app.js').App} app @param {any} st */
@@ -100,7 +107,10 @@ export function viewEncours(app, st) {
             <span style="display: flex; align-items: center; gap: 6px; height: 16px; font-size: 12px; color: var(--muted)">${!nx.airDate ? '' : nx.airDate === today ? 'sorti aujourd’hui' : 'sorti le ' + fShort(nx.airDate, today)}${nx.titleIsVo ? html`<span class="vo">VO</span>` : null}</span>`
           : html`<span style="display: flex; flex-direction: column; gap: 7px; padding: 3px 0">${phLine('70%', 14)}${phLine('40%')}</span>`}
       </span>
-      ${e.remaining > 1 ? html`<span class="badge" style="background: var(--accent-bg); color: var(--accent)">+${e.remaining - 1}</span>` : null}`;
+      <span style="flex: none; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end">
+        ${e.remaining > 1 ? html`<span class="badge" style="background: var(--accent-bg); color: var(--accent)">+${e.remaining - 1}</span>` : html`<span></span>`}
+        ${providerLogo(nx && e.providers ? e.providers[nx.season] : null)}
+      </span>`;
     return html`<div key=${show.id} style="height: 88px">${swipeShell(sw, 88, 16, I.check(null, 22), inner, app.tap(() => { if (nx) app.openEp(show, nx); else app.openShow(show); }), 'background: var(--card); border: 1px solid var(--cardline); padding: 8px 14px 8px 8px')}</div>`;
   });
 

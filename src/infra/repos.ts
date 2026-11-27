@@ -17,6 +17,10 @@ export function getUser(db: Db, id: number): UserRow | undefined {
   return one<UserRow>(db, `SELECT ${USER_COLS} FROM users u WHERE u.id = ?`, id);
 }
 
+export function listAllUsers(db: Db): UserRow[] {
+  return all<UserRow>(db, `SELECT ${USER_COLS} FROM users u ORDER BY u.id`);
+}
+
 export type AccountRow = UserRow & { pwHash: string };
 
 export function getAccount(db: Db, id: number): AccountRow | undefined {
@@ -285,6 +289,13 @@ export type ProviderRow = { season: number; id: number; name: string; logoPath: 
 export function getProviders(db: Db, showId: number, country: string): ProviderRow[] {
   return all<ProviderRow>(db, `SELECT season, provider_id AS id, name, logo_path AS logoPath FROM providers
     WHERE show_id = ? AND country = ? ORDER BY season, priority, provider_id`, showId, country);
+}
+
+// Idem pour plusieurs séries, en une requête.
+export function getProvidersOfShows(db: Db, showIds: readonly number[], country: string): (ProviderRow & { showId: number })[] {
+  return all<ProviderRow & { showId: number }>(db, `SELECT show_id AS showId, season, provider_id AS id, name, logo_path AS logoPath
+    FROM providers WHERE show_id IN (SELECT value FROM json_each(?)) AND country = ?
+    ORDER BY show_id, season, priority, provider_id`, ids(showIds), country);
 }
 
 // ---------- suivi ----------
