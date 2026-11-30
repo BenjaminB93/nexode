@@ -38,7 +38,7 @@ test('CLI create-admin : crée l\'admin sans mot de passe, le lien de réinitial
     try {
       const users = db.prepare('SELECT username, role, pw_hash FROM users').all();
       assert.deepEqual(users.map((u: any) => [u.username, u.role, u.pw_hash]), [['Camille', 'admin', '!']]);
-      const app = createApp({ db, siteUrl: SITE });
+      const app = createApp({ db, siteUrl: SITE, securityLog: () => {} });
       assert.equal((await app.request(`/api/auth/reset/${token}`)).status, 404);
       assert.deepEqual(await (await app.request(`/api/auth/reset/${token2}`)).json(), { username: 'Camille' });
       const res = await app.request('/api/auth/reset', {

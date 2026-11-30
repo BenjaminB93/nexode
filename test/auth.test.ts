@@ -22,7 +22,11 @@ function setup(opts: Opts = {}) {
   const db = testDb();
   const catalog = new FakeCatalog(db, []);
   let now = new Date(NOW);
-  const app = createApp({ db, catalog, now: () => now, siteUrl: opts.siteUrl ?? SITE, production: opts.production, trustProxy: opts.trustProxy });
+  const securityLines: string[] = [];
+  const app = createApp({
+    db, catalog, now: () => now, siteUrl: opts.siteUrl ?? SITE, production: opts.production, trustProxy: opts.trustProxy,
+    securityLog: (line) => securityLines.push(line),
+  });
   const req = async (method: string, path: string, r: Req = {}) => {
     const headers: Record<string, string> = { ...(r.cookie ? { cookie: r.cookie } : {}), ...(r.body === undefined ? {} : { 'content-type': 'application/json' }), ...r.headers };
     const init: RequestInit = { method, headers };
@@ -39,7 +43,7 @@ function setup(opts: Opts = {}) {
     return { id, cookie: sessionCookie(db, id, now.toISOString()) };
   };
   return {
-    db, app, req, user,
+    db, app, req, user, securityLines,
     now: () => now,
     setNow: (iso: string) => { now = new Date(iso); },
     advance: (ms: number) => { now = new Date(now.getTime() + ms); },
@@ -674,6 +678,25 @@ test('supprimer mon compte avec un mauvais mot de passe verrouille le compte 5 s
   assert.equal((await s.req('POST', '/api/auth/login', { body: { username: 'julie', password: PW } })).status, 429);
   s.advance(5_000);
   assert.equal((await s.req('POST', '/api/auth/login', { body: { username: 'julie', password: PW } })).status, 200);
+});
+
+test('journal de sécurité : une ligne par refus (adresse, requête, code), secret du chemin masqué, rien pour un succès', async () => {
+  const s = setup({ trustProxy: true });
+  s.user('camille');
+  const ip = { ip: '172.18.0.2', headers: { 'x-forwarded-for': '203.0.113.5' } };
+  const CODE = 'c'.repeat(22), TOKEN = 't'.repeat(22);
+  await s.req('POST', '/api/auth/login', { body: { username: 'camille', password: 'faux' }, ...ip });
+  await s.req('POST', '/api/auth/login', { body: { username: 'camille', password: PW }, ...ip });
+  await s.req('GET', '/api/auth/invite/' + CODE, ip);
+  await s.req('GET', '/api/auth/reset/' + TOKEN, ip);
+  s.advance(5_000);
+  assert.equal((await s.req('POST', '/api/auth/login', { body: { username: 'camille', password: PW }, ...ip })).status, 200);
+  assert.deepEqual(s.securityLines, [
+    'sécurité : invalid_credentials POST /api/auth/login depuis 203.0.113.5',
+    'sécurité : too_many_attempts POST /api/auth/login depuis 203.0.113.5',
+    'sécurité : invite_invalid GET /api/auth/invite/*** depuis 203.0.113.5',
+    'sécurité : reset_invalid GET /api/auth/reset/*** depuis 203.0.113.5',
+  ]);
 });
 
 test('FailureLimiter : fenêtre glissante, purge des entrées expirées', () => {

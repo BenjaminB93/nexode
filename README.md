@@ -103,7 +103,9 @@ Restaurer : `sudo docker compose stop nexode`, remplacer `data/app.sqlite` par l
 sudo docker compose logs -f nexode
 ```
 
-Docker garde au plus 3 × 10 Mo de journaux par conteneur.
+Le conteneur écrit dans journald, qui borne lui-même la taille. Lecture sans sudo pour un membre du groupe `adm` : `journalctl CONTAINER_NAME=nexode-nexode-1 -o cat` (nom du conteneur : `sudo docker compose ps`).
+
+Chaque refus d'authentification donne une ligne « sécurité : <code> <méthode> <chemin> depuis <adresse> » : mauvais identifiants (`invalid_credentials`), mauvais mot de passe à la suppression du compte (`wrong_password`), code d'invitation ou lien de réinitialisation invalide (`invite_invalid`, `reset_invalid`, secret du chemin masqué), tentative bloquée par la limitation (`too_many_attempts`). Le nom d'utilisateur tenté n'est pas journalisé. Pour les isoler : `sudo docker compose logs nexode | grep "sécurité :"`.
 
 Chaque nuit à 4 h 30 (heure de Paris), l'appli met à jour depuis TMDB les séries suivies ou de côté et purge les sessions expirées ; une ligne « maintenance : … » apparaît dans les journaux. Pour la lancer tout de suite : `sudo docker compose exec nexode node src/cli/refresh.ts`.
 

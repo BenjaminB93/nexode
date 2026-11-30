@@ -1,12 +1,6 @@
 # Appli seule, derrière un reverse proxy HTTPS séparé (voir README). Sur le Pi : docker compose up -d --build.
 # .env sert deux fois : env_file de l'appli, et substitution de ${SITE_DOMAIN} ci-dessous.
 
-x-logging: &logging
-  driver: json-file
-  options:
-    max-size: "10m"
-    max-file: "3"
-
 services:
   nexode:
     build:
@@ -40,7 +34,9 @@ services:
     # Aucun port publié : joignable seulement par le reverse proxy, sur nexode_edge.
     networks:
       - nexode_edge
-    logging: *logging
+    # journald : lisible sans sudo par le groupe adm (journalctl CONTAINER_NAME=…), taille bornée par journald.
+    logging:
+      driver: journald
 
 # Réseau partagé avec le reverse proxy, créé une fois : docker network create nexode_edge
 # Réseau ponté ordinaire : l'appli doit sortir vers api.themoviedb.org et les services push (pas de internal: true).

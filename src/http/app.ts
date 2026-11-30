@@ -12,7 +12,7 @@ import { HashBusyError } from '../infra/secrets.ts';
 import { AppError, UpstreamError } from '../usecases/context.ts';
 import { createApi } from './api.ts';
 import { type AuthEnv, type Limits, createAuthRoutes, sessionMiddleware } from './auth.ts';
-import { FailureLimiter, TooManyAttemptsError, loginLimits } from './rate-limit.ts';
+import { FailureLimiter, TooManyAttemptsError, clientIp, loginLimits } from './rate-limit.ts';
 import { MAX_BODY_BYTES, MAX_IMPORT_BYTES } from './validate.ts';
 
 export const PUBLIC_DIR = join(import.meta.dirname, '..', '..', 'public');
@@ -20,8 +20,10 @@ export const PUBLIC_DIR = join(import.meta.dirname, '..', '..', 'public');
 // catalog absent : les lectures en cache marchent, tout appel TMDB répond 502.
 // siteUrl : origine publique (liens envoyés, contrôle d'Origin) ; en https, cookie Secure. production : cookie Secure, Origin comparé à siteUrl seul.
 // trustProxy : l'adresse du client est lue dans X-Forwarded-For (derrière Caddy).
+// securityLog : une ligne par refus d'authentification ou blocage (défaut console.warn).
 export type AppDeps = {
   db: Db; catalog?: Catalog; push?: Push; now?: () => Date; siteUrl?: string; production?: boolean; trustProxy?: boolean; limits?: Limits;
+  securityLog?: (line: string) => void;
 };
 
 const STATUS: Record<string, ContentfulStatusCode> = {
@@ -53,6 +55,11 @@ const unavailableCatalog: Catalog = {
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+// Refus journalisés : mauvais identifiants ou mot de passe, code d'invitation ou lien de réinitialisation invalide, blocage.
+const SECURITY_CODES = new Set(['invalid_credentials', 'wrong_password', 'invite_invalid', 'reset_invalid', 'too_many_attempts']);
+// Code d'invitation et jeton de réinitialisation, présents dans le chemin des routes GET correspondantes.
+const maskSecret = (path: string) => path.replace(/^(\/api\/auth\/(?:invite|reset))\/[^/]+/, '$1/***');
+
 // En-têtes de sécurité propres à l'appli, sur toutes les réponses. Le reverse proxy ne garde que le transport (HTTPS, HSTS).
 // CSP : scripts tous externes ; styles inline (attributs style des vues) ; affiches et logos servis par TMDB.
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -72,6 +79,7 @@ export function createApp(deps: AppDeps): Hono {
   const now = deps.now ?? (() => new Date());
   const siteUrl = new URL(deps.siteUrl ?? 'http://localhost:3000').origin;
   const production = deps.production ?? false;
+  const securityLog = deps.securityLog ?? console.warn;
   const secureCookie = production || siteUrl.startsWith('https:');
   const auth = {
     db: deps.db,
@@ -151,6 +159,7 @@ export function createApp(deps: AppDeps): Hono {
     if (err instanceof AppError) {
       const status = STATUS[err.code] ?? 500;
       if (status >= 500) console.error(err.message);
+      if (SECURITY_CODES.has(err.code)) securityLog(`sécurité : ${err.code} ${c.req.method} ${maskSecret(c.req.path)} depuis ${clientIp(c, auth.trustProxy)}`);
       if (err instanceof TooManyAttemptsError) c.header('Retry-After', String(err.retryAfter));
       return c.json({ error: err.code, ...err.details }, status);
     }
